@@ -1,10 +1,30 @@
 {
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/chatroom",
+      "destination": "https://chatroom-origin.yaarzo.com/chatroom/"
+    },
+    {
+      "source": "/chatroom/:path*",
+      "destination": "https://chatroom-origin.yaarzo.com/chatroom/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ],
   "crons": [
-    { "path": "/api/run-blog-publish", "schedule": "0 6 * * *" },
-    { "path": "/api/run-static-publish", "schedule": "0 7 * * *" },
-    { "path": "/api/run-chat-image-cleanup", "schedule": "0 2 * * *" }
+    {
+      "path": "/api/run-blog-publish",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/run-static-publish",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/run-chat-image-cleanup",
+      "schedule": "0 2 * * *"
+    }
   ]
 }
