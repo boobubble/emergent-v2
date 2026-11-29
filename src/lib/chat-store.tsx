@@ -649,7 +649,6 @@ interface Ctx {
     recipientName?: string,
   ) => string;
   roomUnread: Record<string, number>;
-  staffKick: (targetId: string, channelId: string, targetName: string) => void;
   staffLocalMute: (targetId: string, channelId: string, minutes: number, targetName: string) => void;
   pushSystem: (channelId: string, text: string) => void;
   pushPresenceEvent: (channelId: string, kind: "join" | "leave", userName: string) => void;
@@ -2356,24 +2355,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     return undefined;
   }, [state.messages]);
 
-  const staffKick = useCallback((targetId: string, channelId: string, targetName: string) => {
-    setState(s => {
-      const chanMod = { ...(s.moderation?.[channelId] || {}) };
-      const prev: ModEntry = chanMod[targetId] || { muteVotes: [], kickVotes: [] };
-      const until = Date.now() + 5 * 60 * 1000;
-      chanMod[targetId] = { ...prev, kickedUntil: until, kickVotes: [] };
-      const sys: Message = {
-        id: uid(), channelId, authorId: "bot-gamebot", kind: "system", ts: Date.now(),
-        text: `🚪 **@${targetName}** was **KICKED** from the room by staff (5 min).`,
-      };
-      return {
-        ...s,
-        moderation: { ...(s.moderation || {}), [channelId]: chanMod },
-        messages: { ...s.messages, [channelId]: [...(s.messages[channelId] || []), sys] },
-      };
-    });
-  }, []);
-
   const staffLocalMute = useCallback((targetId: string, channelId: string, minutes: number, targetName: string) => {
     setState(s => {
       const chanMod = { ...(s.moderation?.[channelId] || {}) };
@@ -2642,11 +2623,10 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     openDmTab,
     closeDmTab,
     roomTabChannel,
-    staffKick,
     staffLocalMute,
     markDmRead,
     roomUnread,
-  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffKick, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
+  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
 
 
   return <ChatCtx.Provider value={value}>{children}</ChatCtx.Provider>;
