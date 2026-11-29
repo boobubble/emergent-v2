@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Gavel, LogOut, VolumeX, Ban, Trash2 } from "lucide-react";
+import { Gavel, VolumeX, Ban, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useChat } from "@/lib/chat-store";
