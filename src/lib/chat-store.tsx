@@ -903,8 +903,9 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   // Self-heal persisted DM identity once auth UUID is known (replace "me", drop malformed entries).
   useEffect(() => {
     if (!storageReady || !authUserId) return;
+    if (isValidUuid(state.activeChannel) && !state.rooms[state.activeChannel]) return;
     setState((s) => sanitizeChatState(s, authUserId));
-  }, [storageReady, authUserId]);
+  }, [storageReady, authUserId, state.activeChannel, state.rooms]);
 
   // Reload: confirm optimistic rows that already exist in public.messages; fail
   // only ids the SELECT positively reports missing. A lookup error must not fail.
