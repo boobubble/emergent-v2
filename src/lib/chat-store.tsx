@@ -474,6 +474,33 @@ function ensureBots(state: State): State {
   return { ...state, users, rooms: enriched, roomOrder };
 }
 
+function stripUnsupportedLegacyRooms(state: State): State {
+  const rooms = { ...state.rooms };
+  const messages = { ...state.messages };
+  const keepRoom = (id: string, room: Room | undefined) =>
+    id === YAARZO_GLOBAL_ROOM_ID ||
+    id === GAMES_CHANNEL_ID ||
+    isValidUuid(id) ||
+    Boolean(room?.dbBacked) ||
+    (room?.roles?.me === "owner" && !id.startsWith("adm-")) ||
+    id.startsWith("dm:") ||
+    id.startsWith("gdm:");
+
+  for (const id of Object.keys(rooms)) {
+    if (keepRoom(id, rooms[id])) continue;
+    delete rooms[id];
+    delete messages[id];
+  }
+
+  const roomOrder = state.roomOrder.filter((id) => keepRoom(id, rooms[id]));
+  const activeChannel =
+    keepRoom(state.activeChannel, rooms[state.activeChannel])
+      ? state.activeChannel
+      : YAARZO_GLOBAL_ROOM_ID;
+
+  return { ...state, rooms, messages, roomOrder, activeChannel };
+}
+
 function load(username: string): State {
   try {
     let raw = localStorage.getItem(storageKeyFor(username));
@@ -496,7 +523,7 @@ function load(username: string): State {
         return seed(username);
       }
       const sanitized = sanitizeChatState(parsed, null);
-      const state = ensureBots(ensureWelcome(normalizeMe(sanitized, username), username));
+      const state = ensureBots(ensureWelcome(normalizeMe(stripUnsupportedLegacyRooms(sanitized), username), username));
       try {
         localStorage.setItem(storageKeyFor(username), JSON.stringify(state));
       } catch {
