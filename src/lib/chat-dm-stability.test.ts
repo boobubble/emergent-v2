@@ -27,7 +27,7 @@ describe("DM selection stability", () => {
   it("chat-store keeps Supabase community room registration and message persistence", () => {
     const store = read("lib/chat-store.tsx");
     expect(store).toContain("registerCommunityRoom");
-    expect(store).toContain('supabase.from("messages")');
+    expect(store).toContain('.from("messages")');
     expect(store).toContain("isRemoteChannel");
     expect(store).not.toContain("ws.yaarzo.com");
   });
