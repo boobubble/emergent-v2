@@ -17,7 +17,7 @@ import { Avatar } from "./Avatar";
 import { FrameAvatar, CosmeticName } from "@/components/cosmetics/CosmeticBits";
 import { UserMenu } from "./UserMenu";
 import { StaffActionsMenu } from "./StaffActionsMenu";
-import { NameEmojiBadge, NameAdornments } from "@/lib/name-emoji";
+import { NameAdornments } from "@/lib/name-emoji";
 import {
   DropdownMenu,
   DropdownMenuContent,
