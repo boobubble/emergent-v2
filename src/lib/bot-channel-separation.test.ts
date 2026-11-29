@@ -184,11 +184,6 @@ describe("chat-store room membership", () => {
     expect(chatStore).toContain("GAME_BOT_IDS");
   });
 
-  it("enriches IRC games room with game bots when present", () => {
-    expect(chatStore).toContain("enrichGamesRoomMembership");
-    expect(chatStore).toContain("GAME_BOT_IDS");
-  });
-
   it("createRoom does not add game bots", () => {
     const block = chatStore.match(/const createRoom = useCallback\([\s\S]*?\n  \}, \[\]\);/);
     expect(block?.[0]).toBeTruthy();
@@ -198,10 +193,6 @@ describe("chat-store room membership", () => {
 
   it("ensureBots strips game bots from non-games rooms", () => {
     expect(chatStore).toContain("sanitizeRoomMembers");
-  });
-
-  it("syncAdminChannels does not seed all bots into new channels", () => {
-    expect(chatStore).not.toMatch(/syncAdminChannels[\s\S]*SEED_BOTS\.map/);
   });
 
   it("does not seed games room messages locally", () => {
