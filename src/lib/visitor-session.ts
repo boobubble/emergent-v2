@@ -27,7 +27,17 @@ export function readGuestChatSession(): GuestChatClientSession | null {
     const parsed = JSON.parse(raw) as GuestChatClientSession;
     if (!parsed?.visitorId || !parsed?.displayName || !parsed?.nickname) return null;
     if (!String(parsed.visitorId).startsWith("visitor_")) return null;
-    return parsed;
+    const session: GuestChatClientSession = {
+      visitorId: String(parsed.visitorId),
+      nickname: String(parsed.nickname),
+      displayName: String(parsed.displayName),
+      startedAt: Number(parsed.startedAt) || Date.now(),
+      ...(typeof parsed.expiresAt === "string" ? { expiresAt: parsed.expiresAt } : {}),
+    };
+    if (JSON.stringify(parsed) !== JSON.stringify(session)) {
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    }
+    return session;
   } catch {
     return null;
   }
