@@ -2210,7 +2210,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
         resolvePrimaryRoom(
           stateRef.current.roomOrder,
           stateRef.current.rooms,
-          primaryRoomRef.current,
+          undefined,
         );
       setActive(fallback);
     }
@@ -2503,7 +2503,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const roomOrder = s.roomOrder.filter(id => id !== roomId);
       const activeChannel =
         s.activeChannel === roomId
-          ? resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoomRef.current)
+          ? resolvePrimaryRoom(roomOrder, rooms)
           : s.activeChannel;
       return { ...s, rooms, roomOrder, activeChannel };
     });
