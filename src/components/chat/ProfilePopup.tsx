@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { MessageCircle, Ban, ShieldCheck, ExternalLink, UserPlus,
   Crown, Shield, ShieldHalf, Flame, Coins, Trophy, Calendar, Eye, Globe,
   Heart, Activity as ActivityIcon, Award, Sparkles, X, AtSign, BellOff, Bell,
-  Gavel, VolumeX, LogOut,
+  Gavel,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
@@ -23,9 +23,6 @@ import { banUser, muteUser } from "@/lib/moderation.functions";
 import { recordProfileView } from "@/lib/use-profile-views";
 import { FriendActionButton, useSocialGraph } from "@/lib/use-social-graph";
 import { FollowWriterButton } from "@/components/mehfil/FollowWriterButton";
-import { isPublicIrcRoomChannel } from "@/lib/dm-utils";
-import { toIrcNick } from "@/lib/irc-moderation-client";
-import { lobbyIrcTransport } from "@/lib/lobby-irc-transport";
 import { useAuthGate } from "@/lib/auth-gate";
 import { canViewRegisteredProfile } from "@/lib/chat-user-actions";
 import type { Role } from "@/lib/chat-types";
@@ -90,7 +87,6 @@ export function ProfilePopup({
   const isGuestOrIrcPeer =
     !isMe &&
     (userId.startsWith("visitor_") ||
-      userId.startsWith("irc:") ||
       Boolean(user?.isGuest && !canViewRegisteredProfile(userId)));
   const relation = !isMe && realId ? social.getRelation(realId) : "self";
   const blocked = relation === "blocked_out" || relation === "blocked_in";
@@ -100,7 +96,7 @@ export function ProfilePopup({
   const { isAdmin, isModerator } = useMyRoles();
   const staffPerms = useStaffPermissions();
   const isStaff = isModerator && !isMe && !user?.isBot;
-  const isChannelModContext = isPublicIrcRoomChannel(state.activeChannel, state.rooms);
+  const isChannelModContext = Boolean(room);
   const canKick = isChannelModContext && isStaff && (isAdmin || staffPerms.mod_can_kick);
   const canMute = isChannelModContext && isStaff && (isAdmin || staffPerms.mod_can_mute);
   const canBan  = isStaff && (isAdmin || staffPerms.mod_can_ban);
@@ -175,7 +171,7 @@ export function ProfilePopup({
             <Avatar user={user} size={72} square={false} />
             <h2 className="mt-3 text-lg font-bold">{user.name}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              {userId.startsWith("irc:") ? "IRC user" : "Guest"}
+              {"Guest"}
             </p>
           </div>
           <div className="border-t border-border px-4 py-3">
@@ -363,7 +359,7 @@ export function ProfilePopup({
           <div className="flex items-center gap-2 border-t border-border bg-card px-4 py-3">
             <button
               onClick={() => {
-                if (guestChat.isGuestChatting && !isMe && realId && realId !== "me" && !user?.isGuest && !realId.startsWith("irc:")) {
+                if (guestChat.isGuestChatting && !isMe && realId && realId !== "me" && !user?.isGuest) {
                   void startGuestDm(realId).then(() => closeNow("action"));
                   return;
                 }
@@ -373,7 +369,7 @@ export function ProfilePopup({
                   else openDmTab(userId);
                   closeNow("action");
                 };
-                if (guestChat.isGuestChatting || userId.startsWith("irc:") || userId.startsWith("visitor_")) {
+                if (guestChat.isGuestChatting || userId.startsWith("visitor_")) {
                   openPm();
                   return;
                 }
@@ -447,58 +443,6 @@ export function ProfilePopup({
         )}
         {isStaff && (canKick || canMute || canBan) && (
           <div className="flex flex-wrap gap-2 border-t border-border bg-card px-4 py-3">
-            {canKick && (
-              <button
-                onClick={async () => {
-                  const nick = toIrcNick(user.name);
-                  if (!nick) {
-                    toast.error("Invalid IRC nick for this user");
-                    return;
-                  }
-                  const res = await lobbyIrcTransport.moderate({
-                    action: "kick",
-                    room: state.activeChannel,
-                    targetNick: nick,
-                    reason: "Staff kick",
-                  });
-                  if (!res.ok) return;
-                  staffKick(realId, state.activeChannel, user.name);
-                  toast.success(`Kicked ${user.name} from this room`);
-                }}
-                className="inline-flex h-9 flex-1 min-w-[80px] items-center justify-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-3 text-xs font-bold text-warning hover:bg-warning/20"
-                title="Kick from this room"
-              >
-                <LogOut className="h-4 w-4" /> Kick
-              </button>
-            )}
-            {canMute && (
-              <button
-                onClick={async () => {
-                  try {
-                    const nick = toIrcNick(user.name);
-                    if (!nick) {
-                      toast.error("Invalid IRC nick for this user");
-                      return;
-                    }
-                    const ircRes = await lobbyIrcTransport.moderate({
-                      action: "mute",
-                      room: state.activeChannel,
-                      targetNick: nick,
-                      reason: "Staff mute",
-                    });
-                    if (!ircRes.ok) return;
-                    await muteFn({ data: { user_id: realId, scope: "room", channel_id: state.activeChannel, expires_in_minutes: 60, reason: "Staff mute" } });
-                    toast.success(`Muted ${user.name} for 1h`);
-                  } catch (e: unknown) {
-                    toast.error(e instanceof Error ? e.message : "Failed to mute");
-                  }
-                }}
-                className="inline-flex h-9 flex-1 min-w-[80px] items-center justify-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/20"
-                title="Mute in this room for 1 hour"
-              >
-                <VolumeX className="h-4 w-4" /> Mute
-              </button>
-            )}
             {canBan && (
               <button
                 onClick={async () => {
