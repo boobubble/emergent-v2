@@ -820,7 +820,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const [guestDmReads, setGuestDmReads] = useState<Record<string, number>>({});
   const [guestDmThreads, setGuestDmThreads] = useState<Record<string, GuestDmThreadMeta>>({});
   const [openDmPeerIds, setOpenDmPeerIds] = useState<string[]>([]);
-  const primaryRoomRef = useRef<string | null>(null);
   const pendingFreshPrimaryRef = useRef(false);
   const explicitRoomSelectionRef = useRef(false);
   const [roomTabChannel, setRoomTabChannel] = useState<string>(() => {
@@ -888,7 +887,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   useEffect(() => {
     if (!storageReady || !authUserId) return;
     if (pendingFreshPrimaryRef.current || explicitRoomSelectionRef.current) return;
-    setState((s) => sanitizeChatState(s, authUserId, primaryRoomRef.current));
+    setState((s) => sanitizeChatState(s, authUserId));
   }, [storageReady, authUserId]);
 
   // Reload: confirm optimistic rows that already exist in public.messages; fail
@@ -977,7 +976,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
 
   useEffect(() => {
     if (!storageReady) return;
-    const slice = authUserId ? sanitizeChatState(state, authUserId, primaryRoomRef.current) : state;
+    const slice = authUserId ? sanitizeChatState(state, authUserId) : state;
     pendingPersistRef.current = slice;
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
@@ -2464,7 +2463,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const { [roomId]: _msgs, ...messages } = s.messages;
       const roomOrder = s.roomOrder.filter(id => id !== roomId);
       const activeChannel = s.activeChannel === roomId
-        ? resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoomRef.current)
+        ? resolvePrimaryRoom(roomOrder, rooms)
         : s.activeChannel;
       return { ...s, rooms, messages, roomOrder, activeChannel };
     });
@@ -2513,7 +2512,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const value = useMemo<Ctx>(() => ({
     state, setActive, send, retrySend, startDM, closeDM, joinRoom, createRoom, updateMe,
     adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser,
-    pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, syncAdminChannels, registerCommunityRoom, leaveCommunityRoom,
+    pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom,
 
     isFriend: (id) => (state.me.friends ?? []).includes(id),
     isBlocked: (id) => (state.me.blocked ?? []).includes(id),
@@ -2642,7 +2641,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     staffLocalMute,
     markDmRead,
     roomUnread,
-  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffKick, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, syncAdminChannels, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
+  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffKick, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
 
 
   return <ChatCtx.Provider value={value}>{children}</ChatCtx.Provider>;
