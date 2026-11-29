@@ -235,19 +235,13 @@ export function MembersPanel({
   );
 
   const usersById: Record<string, User> = { ...state.users };
-  if (isIrcPublicRoom) {
-    for (const id of room?.members ?? []) {
-      if (profiles[id]) usersById[id] = profiles[id];
-    }
-  } else {
-    Object.entries(profiles).forEach(([id, u]) => {
-      if (authUser && id === authUser.id) return;
-      usersById[id] = u;
-    });
-    for (const guest of lobbyGuestPresence.guests) {
-      usersById[guest.id] = guest;
-    }
-  }
+  Object.entries(profiles).forEach(([id, u]) => {
+    if (authUser && id === authUser.id) return;
+    usersById[id] = u;
+  });
+  lobbyGuestPresence.guests.forEach((guest) => {
+    usersById[guest.id] = guest;
+  });
 
   const localIds = (room?.members ?? []).filter((id) => id !== "me");
   const remoteIds = Object.keys(profiles).filter((id) => !authUser || id !== authUser.id);
@@ -288,7 +282,7 @@ export function MembersPanel({
 
   // Offline sorted by most-recently-seen first (latest at top).
   const offlineSorted = allIds
-    .filter((id) => !isOnline(id) && (!usersById[id]?.isGuest || isIrcPublicRoom) && matchesQuery(id))
+    .filter((id) => !isOnline(id) && !usersById[id]?.isGuest && matchesQuery(id))
     .sort((a, b) => (usersById[b]?.lastSeen ?? 0) - (usersById[a]?.lastSeen ?? 0));
 
   // When searching, show all matching offline users; otherwise keep the collapsible cap.
