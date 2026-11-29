@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   isActiveDmSelection,
-  isPublicIrcRoomChannel,
   dmChannelFor,
 } from "./dm-utils";
 import { filterChatMessages } from "./message-list-model";
@@ -25,21 +24,12 @@ describe("DM selection stability", () => {
     expect(isActiveDmSelection("yaarzo-global", ME)).toBe(false);
   });
 
-  it("isPublicIrcRoomChannel distinguishes IRC rooms from DMs", () => {
-    const rooms = { "yaarzo-global": {} };
-    expect(isPublicIrcRoomChannel("yaarzo-global", rooms)).toBe(true);
-    expect(isPublicIrcRoomChannel(DM_CH, rooms)).toBe(false);
-  });
-
-  it("chat-store syncAdminChannels preserves active DM selection", () => {
+  it("chat-store keeps Supabase community room registration and message persistence", () => {
     const store = read("lib/chat-store.tsx");
-    expect(store).toContain("isActiveDmSelection(activeChannel, authUserId)");
-    expect(store).toContain("preserveDm");
-  });
-
-  it("fresh primary effect skips when DM is active", () => {
-    const store = read("lib/chat-store.tsx");
-    expect(store).toContain("if (isActiveDmSelection(state.activeChannel, authUserId)) return;");
+    expect(store).toContain("registerCommunityRoom");
+    expect(store).toContain('supabase.from("messages")');
+    expect(store).toContain("isRemoteChannel");
+    expect(store).not.toMatch(/lobbyIrcTransport|irc-rooms|syncAdminChannels/i);
   });
 
   it("setActive marks explicit selection for DMs too", () => {
@@ -81,16 +71,3 @@ describe("DM defensive rendering", () => {
   });
 });
 
-describe("IRC moderation UI classification", () => {
-  it("StaffActionsMenu gates channel kick/mute to public IRC rooms", () => {
-    const menu = read("components/chat/StaffActionsMenu.tsx");
-    expect(menu).toContain("isPublicIrcRoomChannel");
-    expect(menu).toContain("isChannelModContext &&");
-  });
-
-  it("ProfilePopup gates channel kick/mute to public IRC rooms", () => {
-    const popup = read("components/chat/ProfilePopup.tsx");
-    expect(popup).toContain("isPublicIrcRoomChannel");
-    expect(popup).toContain("isChannelModContext && isStaff");
-  });
-});
