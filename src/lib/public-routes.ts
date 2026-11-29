@@ -74,8 +74,8 @@ export function isReadOnlyPublicAppPath(pathname: string): boolean {
   );
 }
 
-/** IRC-first /chatroom route — uses IrcChatCore instead of legacy ChatProvider. */
-export function isIrcChatroomPath(pathname: string): boolean {
+/** CodyChat iframe route; the native Supabase chat store is mounted on community chatroom routes. */
+export function isCodyChatroomPath(pathname: string): boolean {
   return pathname === "/chatroom" || pathname.startsWith("/chatroom/");
 }
 
