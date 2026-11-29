@@ -35,7 +35,9 @@ export function readGuestChatSession(): GuestChatClientSession | null {
       ...(typeof parsed.expiresAt === "string" ? { expiresAt: parsed.expiresAt } : {}),
     };
     if (JSON.stringify(parsed) !== JSON.stringify(session)) {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      try {
+        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      } catch { /* keep the sanitized in-memory session if storage is unavailable */ }
     }
     return session;
   } catch {
