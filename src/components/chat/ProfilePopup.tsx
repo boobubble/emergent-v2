@@ -84,7 +84,7 @@ export function ProfilePopup({
   const realId = userId === "me" ? authUser?.id ?? "me" : userId;
   const user = state.users[userId] || profiles[realId] || state.users[realId];
   const isMe = userId === "me" || (authUser && realId === authUser.id);
-  const isGuestOrIrcPeer =
+  const isGuestPeer =
     !isMe &&
     (userId.startsWith("visitor_") ||
       Boolean(user?.isGuest && !canViewRegisteredProfile(userId)));
@@ -163,7 +163,7 @@ export function ProfilePopup({
     );
   }
 
-  if (isGuestOrIrcPeer) {
+  if (isGuestPeer) {
     return (
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="max-w-sm rounded-3xl border-border bg-card p-0">
