@@ -9,7 +9,6 @@ import {
   mergeGuestChatConfig,
   normalizeGuestChatChannelId,
 } from "./guest-chat-config";
-import { isValidIrcChannelSlug } from "./irc-rooms";
 import {
   assertGuestLobbyPlainText,
   assertGuestLobbyUrlsAllowed,
@@ -74,17 +73,12 @@ describe("guest nickname validation", () => {
   });
 });
 
-describe("guest IRC channel ids", () => {
+describe("guest lobby channel ids", () => {
   it("normalizes legacy lobby alias to yaarzo-global for DB writes", () => {
     expect(normalizeGuestChatChannelId("lobby")).toBe("yaarzo-global");
     expect(normalizeGuestChatChannelId("yaarzo-global")).toBe("yaarzo-global");
   });
 
-  it("accepts dynamic IRC slugs required by guest_chat_messages CHECK", () => {
-    for (const id of ["yaarzo-global", "games", "music", "football"]) {
-      expect(isValidIrcChannelSlug(normalizeGuestChatChannelId(id))).toBe(true);
-    }
-  });
 });
 
 describe("guest lobby server guards", () => {

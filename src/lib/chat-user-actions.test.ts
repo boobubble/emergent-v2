@@ -11,7 +11,7 @@ describe("chat-user-actions", () => {
       isRegisteredProfileUserId("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"),
     ).toBe(true);
     expect(isRegisteredProfileUserId("visitor_abc")).toBe(false);
-    expect(isRegisteredProfileUserId("irc:Kiwi")).toBe(false);
+    expect(isRegisteredProfileUserId("external:Kiwi")).toBe(false);
   });
 
   it("allows profile only for registered UUID peers", () => {
@@ -19,7 +19,7 @@ describe("chat-user-actions", () => {
       true,
     );
     expect(canViewRegisteredProfile("visitor_abc")).toBe(false);
-    expect(canViewRegisteredProfile("irc:KiwiAdmin")).toBe(false);
+    expect(canViewRegisteredProfile("external:KiwiAdmin")).toBe(false);
   });
 
   it("resolves DM target for guest self alias", () => {
@@ -27,7 +27,7 @@ describe("chat-user-actions", () => {
       resolveDmTargetUserId("me", null, "visitor_guest1"),
     ).toBe("visitor_guest1");
     expect(
-      resolveDmTargetUserId("irc:Kiwi", "uuid", "visitor_guest1"),
-    ).toBe("irc:Kiwi");
+      resolveDmTargetUserId("external:Kiwi", "uuid", "visitor_guest1"),
+    ).toBe("external:Kiwi");
   });
 });

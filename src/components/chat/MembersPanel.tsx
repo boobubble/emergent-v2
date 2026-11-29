@@ -10,15 +10,14 @@ import { useAuthGate } from "@/lib/auth-gate";
 import { useRemoteProfiles } from "@/lib/use-remote-profiles";
 import { useGuestLobbyPresence } from "@/lib/use-guest-lobby-presence";
 import { GUEST_LOBBY_CHANNEL_ID } from "@/lib/guest-chat-config";
-import { usesIrcLive } from "@/lib/lobby-irc-transport";
 import { useGuestChat } from "@/lib/guest-chat-context";
 import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Avatar } from "./Avatar";
-import { FrameAvatar, CosmeticName, RankChip } from "@/components/cosmetics/CosmeticBits";
+import { FrameAvatar, CosmeticName } from "@/components/cosmetics/CosmeticBits";
 import { UserMenu } from "./UserMenu";
 import { StaffActionsMenu } from "./StaffActionsMenu";
-import { NameEmojiBadge, NameAdornments } from "@/lib/name-emoji";
+import { NameAdornments } from "@/lib/name-emoji";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -156,7 +155,7 @@ export function MembersPanel({
 
   const openDM = (id: string) => {
     if (!id || id === "me") return;
-    if (id.startsWith("irc:") || id.startsWith("visitor_")) {
+    if (id.startsWith("visitor_")) {
       startDM(id);
       return;
     }
@@ -231,31 +230,21 @@ export function MembersPanel({
   }
 
   const room = state.rooms[roomId];
-  const isIrcPublicRoom = usesIrcLive(roomId);
   const lobbyGuestPresence = useGuestLobbyPresence(
-    roomId === GUEST_LOBBY_CHANNEL_ID && !isIrcPublicRoom,
+    roomId === GUEST_LOBBY_CHANNEL_ID,
   );
 
-  // IRC rooms: membership comes only from IRC NAMES/presence (no Supabase guest merge).
   const usersById: Record<string, User> = { ...state.users };
-  if (isIrcPublicRoom) {
-    for (const id of room?.members ?? []) {
-      if (profiles[id]) usersById[id] = profiles[id];
-    }
-  } else {
-    Object.entries(profiles).forEach(([id, u]) => {
-      if (authUser && id === authUser.id) return;
-      usersById[id] = u;
-    });
-    for (const guest of lobbyGuestPresence.guests) {
-      usersById[guest.id] = guest;
-    }
-  }
+  Object.entries(profiles).forEach(([id, u]) => {
+    if (authUser && id === authUser.id) return;
+    usersById[id] = u;
+  });
+  lobbyGuestPresence.guests.forEach((guest) => {
+    usersById[guest.id] = guest;
+  });
 
   const localIds = (room?.members ?? []).filter((id) => id !== "me");
-  const remoteIds = isIrcPublicRoom
-    ? []
-    : Object.keys(profiles).filter((id) => !authUser || id !== authUser.id);
+  const remoteIds = Object.keys(profiles).filter((id) => !authUser || id !== authUser.id);
   const allIds = Array.from(new Set([...localIds, ...remoteIds]));
 
   // Bots are room-scoped via members (lobby = social/moderation; games = game bots).
@@ -282,7 +271,7 @@ export function MembersPanel({
   };
 
   const online = allIds
-    .filter((id) => isOnline(id) && (!usersById[id]?.isGuest || isIrcPublicRoom) && matchesQuery(id))
+    .filter((id) => isOnline(id) && matchesQuery(id))
     .sort((a, b) => {
       const ra = roleOrder[(room?.roles[a]) || "member"];
       const rb = roleOrder[(room?.roles[b]) || "member"];
@@ -293,7 +282,7 @@ export function MembersPanel({
 
   // Offline sorted by most-recently-seen first (latest at top).
   const offlineSorted = allIds
-    .filter((id) => !isOnline(id) && (!usersById[id]?.isGuest || isIrcPublicRoom) && matchesQuery(id))
+    .filter((id) => !isOnline(id) && !usersById[id]?.isGuest && matchesQuery(id))
     .sort((a, b) => (usersById[b]?.lastSeen ?? 0) - (usersById[a]?.lastSeen ?? 0));
 
   // When searching, show all matching offline users; otherwise keep the collapsible cap.
@@ -310,7 +299,7 @@ export function MembersPanel({
   };
   const onlineUsers = useMemo(() => online.filter(id => !isBot(id)), [online]);
   const onlineGuestIds = useMemo(() => {
-    if (isIrcPublicRoom || roomId !== GUEST_LOBBY_CHANNEL_ID) return [];
+    if (roomId !== GUEST_LOBBY_CHANNEL_ID) return [];
     return lobbyGuestPresence.guests
       .map((g) => g.id)
       .filter((id) => matchesQuery(id))
@@ -321,7 +310,7 @@ export function MembersPanel({
   const offlineSortedUsers = useMemo(() => offlineSorted.filter(id => !isBot(id)), [offlineSorted]);
   const hiddenOfflineUsers = offlineSortedUsers.length - offlineUsers.length;
   const totalUsersCount = allIds.filter(
-    (id) => !isBot(id) && (!usersById[id]?.isGuest || isIrcPublicRoom),
+    (id) => !isBot(id) && !usersById[id]?.isGuest,
   ).length;
   const totalBotsCount = allIds.filter(id => isRoomBot(id)).length;
 
@@ -330,7 +319,7 @@ export function MembersPanel({
 
   const onlineWithGuests = useMemo(() => {
     const base = effectiveMode === "split" ? onlineUsers : online;
-    if (isIrcPublicRoom || roomId !== GUEST_LOBBY_CHANNEL_ID) return base;
+    if (roomId !== GUEST_LOBBY_CHANNEL_ID) return base;
     const merged = [...base];
     for (const id of onlineGuestIds) {
       if (!merged.includes(id)) merged.push(id);

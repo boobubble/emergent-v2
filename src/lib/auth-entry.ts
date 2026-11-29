@@ -9,10 +9,10 @@ export const AUTH_ENTRY_DESTINATION = "/chatroom" as const;
 /** Canonical default public chatroom for guests, new users, and returning users. */
 export const YAARZO_GLOBAL_ROOM_ID = "yaarzo-global" as const;
 
-/** Pre-rename guest/IRC lobby id. Guest send still accepts this alias. */
+/** Legacy guest lobby id. Guest send still accepts this alias. */
 export const LEGACY_LOBBY_ROOM_ID = "lobby" as const;
 
-/** One-shot: next /chatroom mount should open gateway primaryRoom (auth/guest/plain entry). */
+/** One-shot: next /chatroom mount should open default chatroom (auth/guest/plain entry). */
 export const CHAT_FRESH_ENTRY_KEY = "palrgo:chat-fresh-entry";
 
 /** Explicit ?room= request for /chatroom (wins over primaryRoom). */

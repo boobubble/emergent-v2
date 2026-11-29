@@ -136,13 +136,9 @@ export function GuestChatProvider({ children }: { children: ReactNode }) {
     setSession(null);
   }, [config.enabled, session]);
 
-  // Supabase guest presence only when IRC gateway is unavailable.
+  // Guest lobby presence is tracked through Supabase Realtime.
   useEffect(() => {
     if (user || !session || !config.enabled) {
-      void untrackGuestLobbyPresence();
-      return;
-    }
-    if (session.gatewayToken) {
       void untrackGuestLobbyPresence();
       return;
     }
@@ -150,7 +146,7 @@ export function GuestChatProvider({ children }: { children: ReactNode }) {
     return () => {
       void untrackGuestLobbyPresence();
     };
-  }, [user, session, config.enabled, session?.gatewayToken]);
+  }, [user, session, config.enabled]);
 
   const openNicknameDialog = useCallback((opts?: OpenGuestNicknameOptions) => {
     setError(null);
@@ -181,8 +177,6 @@ export function GuestChatProvider({ children }: { children: ReactNode }) {
         displayName: res.displayName,
         startedAt: Date.now(),
         expiresAt: res.expiresAt,
-        gatewayToken: res.gatewayToken,
-        ircNick: undefined,
       };
       writeGuestChatSession(next);
       setSession(next);

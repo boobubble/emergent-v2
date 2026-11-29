@@ -13,9 +13,6 @@ export interface GuestChatClientSession {
   displayName: string;
   startedAt: number;
   expiresAt?: string;
-  gatewayToken?: string;
-  /** Assigned IRC nick from gateway (authoritative for PM/presence). */
-  ircNick?: string;
 }
 
 function canUseStorage(): boolean {
@@ -30,7 +27,19 @@ export function readGuestChatSession(): GuestChatClientSession | null {
     const parsed = JSON.parse(raw) as GuestChatClientSession;
     if (!parsed?.visitorId || !parsed?.displayName || !parsed?.nickname) return null;
     if (!String(parsed.visitorId).startsWith("visitor_")) return null;
-    return parsed;
+    const session: GuestChatClientSession = {
+      visitorId: String(parsed.visitorId),
+      nickname: String(parsed.nickname),
+      displayName: String(parsed.displayName),
+      startedAt: Number(parsed.startedAt) || Date.now(),
+      ...(typeof parsed.expiresAt === "string" ? { expiresAt: parsed.expiresAt } : {}),
+    };
+    if (JSON.stringify(parsed) !== JSON.stringify(session)) {
+      try {
+        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      } catch { /* keep the sanitized in-memory session if storage is unavailable */ }
+    }
+    return session;
   } catch {
     return null;
   }
@@ -41,12 +50,6 @@ export function writeGuestChatSession(session: GuestChatClientSession): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   } catch { /* ignore quota */ }
-}
-
-export function updateGuestChatIrcNick(ircNick: string): void {
-  const session = readGuestChatSession();
-  if (!session || !ircNick.trim()) return;
-  writeGuestChatSession({ ...session, ircNick: ircNick.trim() });
 }
 
 export function clearGuestChatSession(): void {

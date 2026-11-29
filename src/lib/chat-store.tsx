@@ -1,42 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
-import type { User, Message, Room, GameState, Attachment, RoomGameConfig } from "./chat-types";
-import { canonicalGameType } from "./games-registry";
+import type { User, Message, Room, GameState, Attachment } from "./chat-types";
 import {
   consumeChatFreshEntry,
   consumeRequestedChatRoom,
   YAARZO_GLOBAL_ROOM_ID,
 } from "./auth-entry";
-import {
-  buildIrcReconciledRoomOrder,
-  IRC_ROOMS_POLL_MS,
-  ircRoomsClientUrl,
-  isGatewayIrcPublicRoom,
-  isValidIrcChannelSlug,
-  parseGatewayRoomsPayload,
-  setGatewayIrcLiveRoomIds,
-  stripGatewayIrcRoomsFromPersistedState,
-  pruneStaleIrcSidebarRooms,
-  resolvePrimaryActiveRoom,
-  type IrcRoomsSyncMeta,
-} from "./irc-rooms";
-
-export interface AdminChannelInput {
-  id: string;
-  name: string;
-  topic?: string;
-  kind?: "chat" | "game";
-  game?: RoomGameConfig;
-  audienceScope?: "global" | "single_country" | "multi_country" | "private";
-  countryCode?: string | null;
-  allowedCountryCodes?: string[];
-  languageCodes?: string[];
-  interestSlugs?: string[];
-  featured?: boolean;
-  memberCount?: number;
-}
-
 /** Resolved public.chatrooms row — registered in chat-store for Supabase messaging. */
 export interface CommunityRoomInput {
   id: string;
@@ -47,11 +17,6 @@ export interface CommunityRoomInput {
   isPublic: boolean;
 }
 
-function normalizeRoomGameConfig(game?: RoomGameConfig): RoomGameConfig | undefined {
-  if (!game) return undefined;
-  const type = canonicalGameType(game.type);
-  return type ? { ...game, type } : game;
-}
 import { runCommand } from "./commands";
 import { evaluateBadges, todayKey, daysBetween } from "./achievements";
 import { supabase } from "@/integrations/supabase/client";
@@ -73,7 +38,6 @@ import {
   isGuestDmComposeChannel,
   isGuestDmPeer,
   parseGuestDmComposeRecipient,
-  parseGuestDmPeer,
 } from "./guest-dm-utils";
 import {
   buildGuestDmThreadMeta,
@@ -119,13 +83,9 @@ import {
   type BotEventKind,
 } from "./bot-events";
 import {
-  GAME_BOT_IDS,
   GAMES_CHANNEL_ID,
-  LOBBY_BOT_IDS,
-  LOBBY_CHANNEL_ID,
   canInsertGameBotMessage,
   commandReplyAuthor,
-  isGameBotId,
   sanitizeRoomMembers,
   shouldHideGameBotMessage,
 } from "./chat-bot-channels";
@@ -137,7 +97,6 @@ import {
   UUID_RE,
   dmChannelFor,
   isActiveDmSelection,
-  isBotUiId,
   isLocalBotPeerId,
   isRemoteDmChannel,
   isUuid,
@@ -168,44 +127,15 @@ import {
   type AuthenticatedInsertRow,
   type MessageLookupResult,
 } from "./chat-optimistic";
-import {
-  lobbyIrcTransport,
-  usesIrcLive,
-  type LobbyIrcIncomingMessage,
-  type LobbyIrcIncomingPm,
-  type LobbyIrcPresenceEvent,
-  type LobbyIrcRoomNamesEvent,
-} from "./lobby-irc-transport";
 import { useGuestChat } from "./guest-chat-context";
-import { updateGuestChatIrcNick } from "./visitor-session";
-import {
-  addIrcMember,
-  applyGuestIrcIdentity,
-  buildIrcMemberUser,
-  memberIdForIrcEntry,
-  mergeIrcNamesSnapshotMembers,
-  removeIrcMember,
-  removeIrcMemberFromAllRooms,
-  renameIrcMemberInRoom,
-  resolveGuestIrcNick,
-  stripPlaceholderMeFromMembers,
-  type IrcRoomMember,
-} from "./irc-members";
-import {
-  ircPmChannelForNick,
-  ircPmPeerId,
-  isIrcPmChannel,
-  isIrcPmPeer,
-  parseIrcPmChannel,
-  parseIrcPmPeer,
-  shouldUseIrcPm,
-} from "./irc-pm-utils";
-import {
-  formatIrcPresenceText,
-  IRC_PRESENCE_AUTHOR,
-} from "./irc-presence";
 
 export { dmChannelFor } from "./dm-utils";
+
+function resolvePrimaryRoom(roomOrder: string[], rooms: Record<string, unknown>, primaryRoom?: string | null): string {
+  if (primaryRoom && rooms[primaryRoom]) return primaryRoom;
+  if (rooms[YAARZO_GLOBAL_ROOM_ID]) return YAARZO_GLOBAL_ROOM_ID;
+  return roomOrder.find((id) => Boolean(rooms[id])) ?? YAARZO_GLOBAL_ROOM_ID;
+}
 
 /** UUID channel ids registered via registerCommunityRoom — use Supabase messages. */
 const dbBackedRemoteChannels = new Set<string>();
@@ -241,8 +171,7 @@ function isRemoteChannel(channelId: string, meId: string | null): boolean {
   if (
     channelId === GAMES_CHANNEL_ID ||
     channelId === YAARZO_GLOBAL_ROOM_ID ||
-    isValidUuid(channelId) ||
-    isValidIrcChannelSlug(channelId)
+    isValidUuid(channelId)
   ) {
     return true;
   }
@@ -296,23 +225,6 @@ function settleRemoteOutgoing(outs: AuthenticatedOutgoing[], authorId: string) {
     lookupRows: lookupAuthenticatedMessageRows,
     retryInsert: () => insertAuthenticatedMessages(rows),
   });
-}
-
-function maybeSendIrc(out: AuthenticatedOutgoing, ircSentIds: Set<string>): void {
-  if (
-    !usesIrcLive(out.channelId) ||
-    (out.kind !== "text" && out.kind !== "me")
-  ) {
-    return;
-  }
-  if (ircSentIds.has(out.id)) return;
-  if (!lobbyIrcTransport.connected) return;
-  if (!lobbyIrcTransport.send(out.id, out.text, out.channelId)) return;
-  ircSentIds.add(out.id);
-}
-
-function releaseIrcSentIds(ircSentIds: Set<string>, ids: Iterable<string>): void {
-  for (const id of ids) ircSentIds.delete(id);
 }
 
 function rowToMessage(row: { id: string; channel_id: string; author_id: string; text: string; kind: string | null; attachment: unknown; reply_to_id: string | null; created_at: string }, meAuthUuid: string | null): Message {
@@ -440,7 +352,7 @@ function isHelpQuery(t: string): boolean {
     || /\?\s*$/.test(t) && /\b(you|u)\b/i.test(t);
 }
 
-const MAIN_IRC_ROOM_ID = YAARZO_GLOBAL_ROOM_ID;
+const MAIN_ROOM_ID = YAARZO_GLOBAL_ROOM_ID;
 
 interface ModEntry {
   muteVotes: string[];      // unique voter names
@@ -486,34 +398,13 @@ function seed(name = "user0000"): State {
     dmOrder: ["bot-gamebot", "bot-nova"],
     messages,
     games: {},
-    activeChannel: MAIN_IRC_ROOM_ID,
-  };
-}
-
-/** When IRC exposes #games, attach game bots without creating the room locally. */
-function enrichGamesRoomMembership(rooms: Record<string, Room>): Record<string, Room> {
-  const games = rooms[GAMES_CHANNEL_ID];
-  if (!games) return rooms;
-  const members = Array.isArray(games.members) ? games.members : ["me"];
-  const merged = [...new Set([...members, ...GAME_BOT_IDS])];
-  return {
-    ...rooms,
-    [GAMES_CHANNEL_ID]: {
-      ...games,
-      members: merged,
-      roles: {
-        ...games.roles,
-        me: games.roles?.me ?? "member",
-        "bot-gamebot": games.roles?.["bot-gamebot"] ?? "owner",
-        "bot-ryze": games.roles?.["bot-ryze"] ?? "mod",
-      },
-    },
+    activeChannel: MAIN_ROOM_ID,
   };
 }
 
 function ensureWelcome(state: State, name: string): State {
   const globalMsgs =
-    state.messages?.[MAIN_IRC_ROOM_ID] ||
+    state.messages?.[MAIN_ROOM_ID] ||
     state.messages?.lobby ||
     [];
   const hasGlobalWelcome = globalMsgs.some(m =>
@@ -523,7 +414,7 @@ function ensureWelcome(state: State, name: string): State {
   const hasDmWelcome = dmMsgs.some(m => m.id === "seed-dm-welcome");
   if (hasGlobalWelcome && hasDmWelcome) return state;
   const welcomeGlobal: Message[] = hasGlobalWelcome ? [] : [
-    { id: "seed-welcome-echo", channelId: MAIN_IRC_ROOM_ID, authorId: "bot-echo", text: `hey @${name} 👋 welcome in!`, ts: SEED_TIME - 40000 },
+    { id: "seed-welcome-echo", channelId: MAIN_ROOM_ID, authorId: "bot-echo", text: `hey @${name} 👋 welcome in!`, ts: SEED_TIME - 40000 },
   ];
   const welcomeDm: Message[] = hasDmWelcome ? [] : [
     { id: "seed-dm-welcome", channelId: "dm:bot-gamebot", authorId: "bot-gamebot", text: `Hi @${name}! 👋 I'm GameBot. Here's a quick start:\n• Head to **#games** for commands like !trivia, !hangman, and !ludo\n• Earn XP, coins, and badges as you chat\n• Add friends from any user's profile\nHave fun! 🎮`, ts: SEED_TIME - 10000 },
@@ -534,7 +425,7 @@ function ensureWelcome(state: State, name: string): State {
     dmOrder,
     messages: {
       ...state.messages,
-      [MAIN_IRC_ROOM_ID]: [
+      [MAIN_ROOM_ID]: [
         ...welcomeGlobal,
         ...globalMsgs.filter(m => m.id !== "seed-welcome" && m.id !== "seed-nova" && m.id !== "seed-ryze"),
       ],
@@ -573,8 +464,38 @@ function ensureBots(state: State): State {
       rooms[id] = { ...r, members: cleaned };
     }
   });
-  const enriched = enrichGamesRoomMembership(rooms);
-  return { ...state, users, rooms: enriched, roomOrder };
+  return { ...state, users, rooms, roomOrder };
+}
+
+function stripUnsupportedLegacyRooms(state: State): State {
+  const rooms = { ...state.rooms };
+  const messages = { ...state.messages };
+  const keepRoom = (id: string, room: Room | undefined) =>
+    id === YAARZO_GLOBAL_ROOM_ID ||
+    id === GAMES_CHANNEL_ID ||
+    isValidUuid(id) ||
+    Boolean(room?.dbBacked) ||
+    (room?.roles?.me === "owner" && !id.startsWith("adm-")) ||
+    id.startsWith("dm:") ||
+    id.startsWith("gdm:");
+
+  for (const id of Object.keys(rooms)) {
+    if (keepRoom(id, rooms[id])) continue;
+    delete rooms[id];
+    delete messages[id];
+  }
+
+  for (const id of Object.keys(messages)) {
+    if (!keepRoom(id, rooms[id])) delete messages[id];
+  }
+
+  const roomOrder = state.roomOrder.filter((id) => keepRoom(id, rooms[id]));
+  const activeChannel =
+    keepRoom(state.activeChannel, rooms[state.activeChannel])
+      ? state.activeChannel
+      : YAARZO_GLOBAL_ROOM_ID;
+
+  return { ...state, rooms, messages, roomOrder, activeChannel };
 }
 
 function load(username: string): State {
@@ -599,8 +520,7 @@ function load(username: string): State {
         return seed(username);
       }
       const sanitized = sanitizeChatState(parsed, null);
-      const stripped = stripGatewayIrcRoomsFromPersistedState(sanitized);
-      const state = ensureBots(ensureWelcome(normalizeMe(stripped, username), username));
+      const state = ensureBots(ensureWelcome(normalizeMe(stripUnsupportedLegacyRooms(sanitized), username), username));
       try {
         localStorage.setItem(storageKeyFor(username), JSON.stringify(state));
       } catch {
@@ -729,14 +649,12 @@ interface Ctx {
     recipientName?: string,
   ) => string;
   roomUnread: Record<string, number>;
-  staffKick: (targetId: string, channelId: string, targetName: string) => void;
   staffLocalMute: (targetId: string, channelId: string, minutes: number, targetName: string) => void;
   pushSystem: (channelId: string, text: string) => void;
   pushPresenceEvent: (channelId: string, kind: "join" | "leave", userName: string) => void;
   wipeChannel: (channelId: string) => void;
   removeMessage: (channelId: string, messageId: string) => void;
   deleteRoom: (roomId: string) => void;
-  syncAdminChannels: (channels: AdminChannelInput[], meta?: IrcRoomsSyncMeta) => void;
   registerCommunityRoom: (room: CommunityRoomInput) => void;
   leaveCommunityRoom: (roomId: string) => void;
 
@@ -893,40 +811,6 @@ function pickBotReply(text: string): string {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function ircLiveRoomIds(rooms: Record<string, Room | undefined>): Set<string> {
-  const ids = new Set<string>();
-  for (const roomId of Object.keys(rooms)) {
-    if (usesIrcLive(roomId)) ids.add(roomId);
-  }
-  return ids;
-}
-
-function applyIrcUsersFromMembers(
-  users: Record<string, User>,
-  members: IrcRoomMember[],
-): Record<string, User> {
-  const next = { ...users };
-  for (const entry of members) {
-    const memberId = memberIdForIrcEntry(entry);
-    next[memberId] = buildIrcMemberUser(entry, memberId);
-  }
-  return next;
-}
-
-function resolveIrcMemberIdForNick(
-  nick: string,
-  users: Record<string, User>,
-  self: { authUserId: string | null; guestVisitorId: string | null; ircNick: string | null },
-): string {
-  if (self.ircNick && nick.toLowerCase() === self.ircNick.toLowerCase()) {
-    return self.authUserId || self.guestVisitorId || ircPmPeerId(nick);
-  }
-  for (const [id, user] of Object.entries(users)) {
-    if (user?.name?.toLowerCase() === nick.toLowerCase()) return id;
-  }
-  return ircPmPeerId(nick);
-}
-
 function ChatProviderInner({ username, authUserId = null, isGuest = false, children }: { username: string; authUserId?: string | null; isGuest?: boolean; children: ReactNode }) {
   const guestChat = useGuestChat();
   const guestVisitorId = guestChat.session?.visitorId ?? null;
@@ -940,7 +824,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const streakChecked = useRef<string | null>(null);
   const { profiles: remoteProfiles } = useRemoteProfiles();
   const seenRemoteMsgIds = useRef<Set<string>>(new Set());
-  const ircSentMsgIds = useRef<Set<string>>(new Set());
   const fetchErrorsShown = useRef<Set<string>>(new Set());
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPersistRef = useRef<State | null>(null);
@@ -954,9 +837,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const [guestDmReads, setGuestDmReads] = useState<Record<string, number>>({});
   const [guestDmThreads, setGuestDmThreads] = useState<Record<string, GuestDmThreadMeta>>({});
   const [openDmPeerIds, setOpenDmPeerIds] = useState<string[]>([]);
-  const primaryRoomRef = useRef<string | null>(null);
-  const pendingFreshPrimaryRef = useRef(false);
-  const explicitRoomSelectionRef = useRef(false);
   const [roomTabChannel, setRoomTabChannel] = useState<string>(() => {
     const ch = state.activeChannel;
     if (
@@ -967,10 +847,8 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     ) {
       return ch;
     }
-    return MAIN_IRC_ROOM_ID;
+    return MAIN_ROOM_ID;
   });
-  const ircPresenceDedupRef = useRef<Map<string, number>>(new Map());
-  const ircJoinChannelRef = useRef<string | null>(null);
   const listGuestDmForGuestFn = useServerFn(listGuestDmConversationsForGuest);
   const markGuestDmReadServerFn = useServerFn(markGuestDmReadFn);
   const startDmForWatchInviteRef = useRef<(peerId: string) => void>(() => {});
@@ -993,39 +871,13 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const freshEntry = consumeChatFreshEntry();
       let activeChannel = loaded.activeChannel;
       if (requestedRoom) {
-        explicitRoomSelectionRef.current = true;
-        pendingFreshPrimaryRef.current = false;
         activeChannel = requestedRoom;
       } else if (isActiveDmSelection(loaded.activeChannel, null)) {
-        explicitRoomSelectionRef.current = true;
-        pendingFreshPrimaryRef.current = false;
         activeChannel = loaded.activeChannel;
       } else if (freshEntry) {
-        explicitRoomSelectionRef.current = false;
-        pendingFreshPrimaryRef.current = true;
-        activeChannel = MAIN_IRC_ROOM_ID;
+        activeChannel = MAIN_ROOM_ID;
       }
-      setState((prev) => {
-        const merged: State = { ...loaded, me, users: { ...loaded.users, me }, activeChannel };
-        const prevIrcIds = Object.keys(prev.rooms).filter((id) =>
-          isGatewayIrcPublicRoom(id, prev.rooms[id]),
-        );
-        if (!prevIrcIds.length) return merged;
-
-        const rooms = { ...merged.rooms };
-        let roomOrder = [...merged.roomOrder];
-        for (const id of prevIrcIds) {
-          rooms[id] = prev.rooms[id];
-          if (!roomOrder.includes(id)) roomOrder.push(id);
-        }
-        const ircIds = new Set(prevIrcIds);
-        roomOrder = buildIrcReconciledRoomOrder(prevIrcIds, roomOrder, rooms, ircIds);
-        let nextActive = merged.activeChannel;
-        if (!rooms[nextActive]) {
-          nextActive = resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoomRef.current);
-        }
-        return { ...merged, rooms, roomOrder, activeChannel: nextActive };
-      });
+      setState({ ...loaded, me, users: { ...loaded.users, me }, activeChannel });
       if (requestedRoom || freshEntry) setRoomTabChannel(activeChannel);
     } catch (err) {
       if (import.meta.env.DEV) console.warn("[chat-store] Hydration failed; resetting chat state.", err);
@@ -1040,32 +892,12 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     streakChecked.current = null;
   }, [username, isGuest]);
 
-  // Guest IRC identity: never show placeholder `__public__` as the live nick.
-  useEffect(() => {
-    if (!storageReady || !isGuest || !guestVisitorId) return;
-    const nick = resolveGuestIrcNick({
-      ircNick: guestChat.session?.ircNick,
-      nickname: guestChat.session?.nickname,
-    });
-    if (!nick) return;
-    setState((s) => {
-      if (s.me.name === nick && s.users[guestVisitorId]?.name === nick) return s;
-      return applyGuestIrcIdentity(s, guestVisitorId, nick, usesIrcLive);
-    });
-  }, [
-    storageReady,
-    isGuest,
-    guestVisitorId,
-    guestChat.session?.nickname,
-    guestChat.session?.ircNick,
-  ]);
-
   // Self-heal persisted DM identity once auth UUID is known (replace "me", drop malformed entries).
   useEffect(() => {
     if (!storageReady || !authUserId) return;
-    if (pendingFreshPrimaryRef.current || explicitRoomSelectionRef.current) return;
-    setState((s) => sanitizeChatState(s, authUserId, primaryRoomRef.current));
-  }, [storageReady, authUserId]);
+    if (isValidUuid(state.activeChannel) && !state.rooms[state.activeChannel]) return;
+    setState((s) => sanitizeChatState(s, authUserId));
+  }, [storageReady, authUserId, state.activeChannel, state.rooms]);
 
   // Reload: confirm optimistic rows that already exist in public.messages; fail
   // only ids the SELECT positively reports missing. A lookup error must not fail.
@@ -1153,8 +985,8 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
 
   useEffect(() => {
     if (!storageReady) return;
-    const slice = authUserId ? sanitizeChatState(state, authUserId, primaryRoomRef.current) : state;
-    pendingPersistRef.current = stripGatewayIrcRoomsFromPersistedState(slice);
+    const slice = authUserId ? sanitizeChatState(state, authUserId) : state;
+    pendingPersistRef.current = slice;
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
       persistTimerRef.current = null;
@@ -1585,7 +1417,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
         if (seenRemoteMsgIds.current.has(row.id)) {
           // Secondary sync: INSERT settlement already confirms; this only applies the server timestamp.
           const serverTs = new Date(row.created_at).getTime();
-          releaseIrcSentIds(ircSentMsgIds.current, [row.id]);
           setState((s) => {
             const next = confirmMessages(s.messages, [row.id], { [row.id]: serverTs });
             return next === s.messages ? s : { ...s, messages: next };
@@ -1808,403 +1639,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   // Expose a logout hook: when the starter of a Ludo game signs out,
   // automatically post a stop message to each affected channel so all
   // other players see the game end and clear it from their state.
-  const handleLobbyIrcMessageRef = useRef<(incoming: LobbyIrcIncomingMessage) => void>(() => {});
-  useEffect(() => {
-    handleLobbyIrcMessageRef.current = (incoming) => {
-      const selfId = authUserId ?? guestVisitorId;
-      if (!selfId || incoming.userId === selfId) return;
-      const channelId = incoming.room;
-
-      const msg: Message = {
-        id: incoming.messageId,
-        channelId,
-        authorId: incoming.userId,
-        text: incoming.text,
-        ts: Date.now(),
-        kind: "text",
-      };
-
-      setState((s) => {
-        const existing = s.messages[channelId] || [];
-        if (existing.some((m) => m.id === incoming.messageId)) return s;
-        const authorKey = incoming.userId;
-        const knownAuthor = s.users[authorKey];
-        const users =
-          knownAuthor || isValidUuid(authorKey)
-            ? s.users
-            : {
-                ...s.users,
-                [authorKey]: {
-                  id: authorKey,
-                  name: incoming.nick,
-                  avatarColor:
-                    AVATAR_COLORS[
-                      Math.abs(
-                        authorKey.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0),
-                      ) % AVATAR_COLORS.length
-                    ],
-                  status: "online" as const,
-                  xp: 0,
-                  level: 1,
-                  isGuest: authorKey.startsWith("visitor_"),
-                },
-              };
-        return {
-          ...s,
-          users,
-          messages: {
-            ...s.messages,
-            [channelId]: [...existing, msg].sort((a, b) => a.ts - b.ts),
-          },
-        };
-      });
-
-      playPublicChatTick();
-      const myName = username;
-      if (myName && new RegExp(`@${myName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(msg.text)) {
-        playMentionPing();
-      }
-      if (shouldNotifyChatMessage({
-        authorId: msg.authorId,
-        channelId: msg.channelId,
-        kind: msg.kind,
-        authUserId,
-      })) {
-        const path = typeof window !== "undefined" ? window.location.pathname : "";
-        const onChatPage = path === "/chatroom" || path === "/chat" || path === "/";
-        const viewingThisRoom = onChatPage && stateRef.current.activeChannel === msg.channelId;
-        if (!viewingThisRoom) {
-          setRoomUnread((prev) => ({ ...prev, [msg.channelId]: (prev[msg.channelId] ?? 0) + 1 }));
-        }
-        const roomName = roomDisplayName(msg.channelId, stateRef.current.rooms[msg.channelId]?.name);
-        const actorName = stateRef.current.users[msg.authorId]?.name || incoming.nick || "Someone";
-        showChatBrowserNotification({
-          eventId: `irc:${incoming.messageId}`,
-          kind: "message",
-          channelId: msg.channelId,
-          roomName,
-          actorName,
-          preview: msg.text,
-        });
-      }
-      rtLog("msg", "irc-in", `${channelId} · ${msg.text.slice(0, 30)}`);
-    };
-  }, [authUserId, guestVisitorId, username]);
-
-  const handleLobbyIrcNamesRef = useRef<(event: LobbyIrcRoomNamesEvent) => void>(() => {});
-  useEffect(() => {
-    handleLobbyIrcNamesRef.current = (event) => {
-      const channelId = event.room;
-      if (!channelId || !usesIrcLive(channelId)) return;
-
-      setState((s) => {
-        const room = s.rooms[channelId];
-        if (!room) return s;
-        const botIds = room.members.filter((id) => s.users[id]?.isBot);
-        const members = mergeIrcNamesSnapshotMembers(
-          room.members,
-          event.members,
-          botIds,
-          guestVisitorId,
-        );
-        let users = applyIrcUsersFromMembers(s.users, event.members);
-        const guestNick = resolveGuestIrcNick({
-          ircNick: lobbyIrcTransport.nick,
-          nickname: guestChat.session?.nickname,
-        });
-        if (guestVisitorId && guestNick) {
-          return applyGuestIrcIdentity(
-            {
-              ...s,
-              users,
-              rooms: { ...s.rooms, [channelId]: { ...room, members } },
-            },
-            guestVisitorId,
-            guestNick,
-            usesIrcLive,
-          );
-        }
-        return {
-          ...s,
-          users,
-          rooms: {
-            ...s.rooms,
-            [channelId]: { ...room, members },
-          },
-        };
-      });
-      rtLog("msg", "irc-names", `${channelId} · ${event.members.length} members`);
-    };
-  }, [guestVisitorId, guestChat.session?.nickname, guestChat.session?.ircNick]);
-
-  const handleLobbyIrcPresenceRef = useRef<(event: LobbyIrcPresenceEvent) => void>(() => {});
-  useEffect(() => {
-    handleLobbyIrcPresenceRef.current = (event) => {
-      let channelId = event.room;
-      if (!channelId || !usesIrcLive(channelId)) {
-        const active = stateRef.current.activeChannel;
-        if (usesIrcLive(active)) channelId = active;
-        else if (event.event !== "quit" && event.event !== "nick") return;
-      }
-
-      const dedupKey = `${channelId || "*"}:${event.event}:${event.nick}:${event.newNick || ""}`;
-      const now = Date.now();
-      const last = ircPresenceDedupRef.current.get(dedupKey) ?? 0;
-      if (now - last < 1500) return;
-      ircPresenceDedupRef.current.set(dedupKey, now);
-
-      const selfIrcNick = lobbyIrcTransport.nick;
-      const memberId = resolveIrcMemberIdForNick(event.nick, stateRef.current.users, {
-        authUserId,
-        guestVisitorId,
-        ircNick: selfIrcNick,
-      });
-      const entry: IrcRoomMember = {
-        nick: event.nick,
-        userId: memberId,
-        isGuest: memberId.startsWith("visitor_"),
-      };
-      const text = formatIrcPresenceText(
-        event.event === "nick" ? "nick" : event.event,
-        event.nick,
-        event.reason,
-      );
-
-      setState((s) => {
-        const liveRooms = ircLiveRoomIds(s.rooms);
-        let users = { ...s.users };
-        let rooms = { ...s.rooms };
-
-        if (event.event === "nick" && event.newNick) {
-          const oldId = memberId;
-          const newEntry: IrcRoomMember = {
-            nick: event.newNick,
-            userId: oldId.startsWith("visitor_") ? oldId : ircPmPeerId(event.newNick),
-          };
-          const newId = memberIdForIrcEntry(newEntry);
-          users[newId] = buildIrcMemberUser(newEntry, newId);
-          if (users[oldId]) delete users[oldId];
-          for (const roomId of liveRooms) {
-            const room = rooms[roomId];
-            if (!room) continue;
-            rooms[roomId] = {
-              ...room,
-              members: renameIrcMemberInRoom(room.members, oldId, newId),
-            };
-          }
-          return { ...s, users, rooms };
-        }
-
-        if (event.event === "quit") {
-          rooms = removeIrcMemberFromAllRooms(rooms, memberId, liveRooms);
-          if (users[memberId]) {
-            users[memberId] = { ...users[memberId], status: "offline" };
-          }
-          const timelineRoom =
-            channelId && usesIrcLive(channelId) ? channelId : MAIN_IRC_ROOM_ID;
-          if (!usesIrcLive(timelineRoom)) return { ...s, users, rooms };
-          return {
-            ...s,
-            users,
-            rooms,
-            messages: appendChannelMessage(s.messages, timelineRoom, {
-              id: `irc-presence-${uid()}`,
-              channelId: timelineRoom,
-              authorId: IRC_PRESENCE_AUTHOR,
-              text,
-              ts: now,
-              kind: "irc-presence",
-            }),
-          };
-        }
-
-        if (!channelId || !usesIrcLive(channelId)) return s;
-        const room = rooms[channelId];
-        if (!room) return s;
-
-        let members = room.members;
-        if (event.event === "join") {
-          members = addIrcMember(members, memberId);
-          users[memberId] = users[memberId] ?? buildIrcMemberUser(entry, memberId);
-        } else if (event.event === "part" || event.event === "kick") {
-          members = removeIrcMember(members, memberId);
-          if (users[memberId]) {
-            users[memberId] = { ...users[memberId], status: "offline" };
-          }
-        }
-
-        return {
-          ...s,
-          users,
-          rooms: { ...rooms, [channelId]: { ...room, members } },
-          messages: appendChannelMessage(s.messages, channelId, {
-            id: `irc-presence-${uid()}`,
-            channelId,
-            authorId: IRC_PRESENCE_AUTHOR,
-            text,
-            ts: now,
-            kind: "irc-presence",
-          }),
-        };
-      });
-      rtLog("msg", "irc-presence", `${channelId || "*"} · ${text}`);
-    };
-  }, [authUserId, guestVisitorId]);
-
-  const handleLobbyIrcPmRef = useRef<(incoming: LobbyIrcIncomingPm) => void>(() => {});
-  useEffect(() => {
-    handleLobbyIrcPmRef.current = (incoming) => {
-      const peerId = ircPmPeerId(incoming.nick);
-      if (isUserLocallyIgnored(peerId)) return;
-
-      const channelId = ircPmChannelForNick(incoming.nick);
-      const msg: Message = {
-        id: incoming.messageId,
-        channelId,
-        authorId: peerId,
-        text: incoming.text,
-        ts: Date.now(),
-        kind: "text",
-      };
-
-      setState((s) => {
-        const existing = s.messages[channelId] || [];
-        if (existing.some((m) => m.id === incoming.messageId)) return s;
-        const users = s.users[peerId]
-          ? s.users
-          : {
-              ...s.users,
-              [peerId]: {
-                id: peerId,
-                name: incoming.nick,
-                avatarColor:
-                  AVATAR_COLORS[
-                    Math.abs(
-                      peerId.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0),
-                    ) % AVATAR_COLORS.length
-                  ],
-                status: "online" as const,
-                xp: 0,
-                level: 1,
-              },
-            };
-        return {
-          ...s,
-          users,
-          messages: {
-            ...s.messages,
-            [channelId]: [...existing, msg].sort((a, b) => a.ts - b.ts),
-          },
-        };
-      });
-
-      if (!isDesktopDmTabStrip()) return;
-      if (shouldAutoOpenIncomingDmTab(stateRef.current.activeChannel, channelId)) {
-        revealIncomingDmTab(peerId, channelId);
-      } else {
-        setOpenDmPeerIds((prev) =>
-          prev.includes(peerId) ? prev : [...prev, peerId],
-        );
-      }
-      playDmPing();
-    };
-  }, [revealIncomingDmTab]);
-
-  useEffect(() => {
-    const guestSession = guestChat.session;
-    const guestAuth =
-      isGuest &&
-      guestSession?.gatewayToken &&
-      guestSession.expiresAt &&
-      guestSession.visitorId
-        ? {
-            kind: "guest" as const,
-            guest: {
-              visitorId: guestSession.visitorId,
-              displayName: guestSession.displayName,
-              nickname: guestSession.nickname,
-              expiresAt: guestSession.expiresAt,
-              token: guestSession.gatewayToken,
-            },
-          }
-        : null;
-
-    if (!authUserId && !guestAuth) {
-      lobbyIrcTransport.disconnect();
-      return;
-    }
-
-    let cancelled = false;
-
-    void (async () => {
-      let auth: typeof guestAuth | { kind: "registered"; token: string } | null =
-        guestAuth;
-
-      if (!auth && authUserId) {
-        const { data } = await supabase.auth.refreshSession();
-        if (cancelled) return;
-        const token = data.session?.access_token;
-        if (!token) return;
-        auth = { kind: "registered", token };
-      }
-
-      if (!auth) return;
-
-      lobbyIrcTransport.connect(
-        "wss://ws.yaarzo.com",
-        auth,
-        (incoming) => handleLobbyIrcMessageRef.current(incoming),
-        (status, detail) => {
-          rtLog("ws", status, detail ? `lobby-irc · ${detail}` : "lobby-irc");
-          if (status === "authenticated") {
-            const assignedNick = lobbyIrcTransport.nick;
-            if (assignedNick && guestVisitorId) {
-              updateGuestChatIrcNick(assignedNick);
-              setState((s) =>
-                applyGuestIrcIdentity(s, guestVisitorId, assignedNick, usesIrcLive),
-              );
-            }
-            const ch = ircJoinChannelRef.current;
-            if (ch) lobbyIrcTransport.join(ch);
-          }
-        },
-        (presence) => handleLobbyIrcPresenceRef.current(presence),
-        (pm) => handleLobbyIrcPmRef.current(pm),
-        (names) => handleLobbyIrcNamesRef.current(names),
-      );
-    })();
-
-    return () => {
-      cancelled = true;
-      lobbyIrcTransport.disconnect();
-    };
-  }, [
-    authUserId,
-    isGuest,
-    guestChat.session?.visitorId,
-    guestChat.session?.gatewayToken,
-    guestChat.session?.expiresAt,
-    guestChat.session?.displayName,
-  ]);
-
-  useEffect(() => {
-    if (!authUserId && !guestChat.session?.visitorId) {
-      ircJoinChannelRef.current = null;
-      return;
-    }
-    const channelId = state.activeChannel;
-    if (!usesIrcLive(channelId) || isIrcPmChannel(channelId)) {
-      ircJoinChannelRef.current = null;
-      return;
-    }
-    ircJoinChannelRef.current = channelId;
-    lobbyIrcTransport.join(channelId);
-  }, [
-    authUserId,
-    guestChat.session?.visitorId,
-    state.activeChannel,
-  ]);
-
   useEffect(() => {
     if (typeof window === "undefined") return;
     (window as unknown as { __lovableEndMyLudoGames?: () => Promise<void> }).__lovableEndMyLudoGames = async () => {
@@ -2242,13 +1676,10 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   
 
   const setActive = useCallback((channelId: string) => {
-    explicitRoomSelectionRef.current = true;
-    pendingFreshPrimaryRef.current = false;
     const isDmChannel =
       channelId.startsWith("dm:") ||
       isGuestDmChannel(channelId) ||
-      isGuestDmComposeChannel(channelId) ||
-      isIrcPmChannel(channelId);
+      isGuestDmComposeChannel(channelId);
     if (!isDmChannel) {
       setRoomTabChannel(channelId);
     }
@@ -2261,24 +1692,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       return next;
     });
   }, []);
-
-  // Fresh auth/guest/plain entry: switch to gateway primaryRoom once IRC sync adds it.
-  useEffect(() => {
-    if (!storageReady) return;
-    if (isActiveDmSelection(state.activeChannel, authUserId)) return;
-    const primary = primaryRoomRef.current;
-    const target =
-      explicitRoomSelectionRef.current
-        ? null
-        : pendingFreshPrimaryRef.current && primary && state.rooms[primary]
-          ? primary
-          : pendingFreshPrimaryRef.current && state.rooms[MAIN_IRC_ROOM_ID]
-            ? MAIN_IRC_ROOM_ID
-            : null;
-    if (!target || state.activeChannel === target) return;
-    pendingFreshPrimaryRef.current = false;
-    setActive(target);
-  }, [storageReady, state.rooms, state.activeChannel, authUserId, setActive]);
 
   const send = useCallback((text: string, opts?: { attachment?: Attachment; replyToId?: string; channelId?: string }) => {
     const trimmed = text.trim();
@@ -2296,38 +1709,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     }
     if (isGuest && !guestVisitorId) {
       // Public browse mode: never create local or remote messages.
-      return;
-    }
-
-    const activeCh = channelOverride || stateRef.current.activeChannel;
-    if (isIrcPmChannel(activeCh)) {
-      const recipientNick = parseIrcPmChannel(activeCh);
-      if (!recipientNick || !trimmed) return;
-      const messageId = newUuid();
-      const peerId = ircPmPeerId(recipientNick);
-      const msg: Message = {
-        id: messageId,
-        channelId: activeCh,
-        authorId: guestVisitorId || authUserId || "me",
-        text: trimmed,
-        ts: Date.now(),
-        kind: "text",
-        sendStatus: lobbyIrcTransport.connected ? "sending" : "failed",
-      };
-      setState((s) => ({
-        ...s,
-        messages: {
-          ...s.messages,
-          [activeCh]: [...(s.messages[activeCh] || []), msg],
-        },
-      }));
-      if (lobbyIrcTransport.sendPm(recipientNick, messageId, trimmed)) {
-        setState((s) => ({
-          ...s,
-          messages: confirmMessages(s.messages, [messageId], { [messageId]: msg.ts }).messages,
-        }));
-      }
-      setReplyingTo(null);
       return;
     }
 
@@ -2366,12 +1747,12 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       }
       // If muted in yaarzo-global, restrict to DMs with existing friends only
       const globalMod =
-        s.moderation?.[MAIN_IRC_ROOM_ID]?.me ??
+        s.moderation?.[MAIN_ROOM_ID]?.me ??
         s.moderation?.lobby?.me;
       if (
         globalMod?.mutedUntil &&
         globalMod.mutedUntil > now &&
-        channelId !== MAIN_IRC_ROOM_ID
+        channelId !== MAIN_ROOM_ID
       ) {
         const secs = Math.ceil((globalMod.mutedUntil - now) / 1000);
         const friends = s.me.friends ?? [];
@@ -2652,23 +2033,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     });
     if (outgoingRemotes.length && authUserId) {
       const safeRemotes = outgoingRemotes.filter((out) => isRemoteChannel(out.channelId, authUserId));
-      const ircConfirmedIds = new Set<string>();
-
-      for (const out of safeRemotes) {
-        rtLog(out.channelId.startsWith("dm:") ? "dm" : "msg", "out", `${out.channelId} · ${out.text.slice(0, 30)}`);
-        const wasAlreadyIrcSent = ircSentMsgIds.current.has(out.id);
-        maybeSendIrc(out, ircSentMsgIds.current);
-        if (!wasAlreadyIrcSent && ircSentMsgIds.current.has(out.id)) {
-          ircConfirmedIds.add(out.id);
-        }
-      }
-      if (safeRemotes.length) {
-      if (ircConfirmedIds.size) {
-        const ircTsById: Record<string, number> = {};
-        for (const id of ircConfirmedIds) ircTsById[id] = Date.now();
-        setState((s) => ({ ...s, messages: confirmMessages(s.messages, [...ircConfirmedIds], ircTsById) }));
-        releaseIrcSentIds(ircSentMsgIds.current, ircConfirmedIds);
-      }
       const ids = safeRemotes.map((out) => out.id);
       void settleRemoteOutgoing(safeRemotes, authUserId).then((outcome) => {
         if (outcome.action === "fail") {
@@ -2678,14 +2042,13 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
             ...s,
             messages: failMessages(
               s.messages,
-              ids.filter((id) => !ircConfirmedIds.has(id)),
+              ids,
               outcome.error,
             ),
           }));
           return;
         }
         setState((s) => ({ ...s, messages: confirmMessages(s.messages, ids, outcome.tsById) }));
-        releaseIrcSentIds(ircSentMsgIds.current, ids);
         // Fire-and-forget AI chatbot reply for chatroom messages
         for (const out of safeRemotes) {
           if (out.channelId.startsWith("dm:") || out.kind === "system") continue;
@@ -2740,7 +2103,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     };
     setState((s) => ({ ...s, messages: markMessagesSending(s.messages, [messageId]) }));
     rtLog(out.channelId.startsWith("dm:") ? "dm" : "msg", "retry", `${out.channelId} · ${out.text.slice(0, 30)}`);
-    maybeSendIrc(out, ircSentMsgIds.current);
     void settleRemoteOutgoing([out], authUserId).then((outcome) => {
       if (outcome.action === "fail") {
         console.error("retry send failed", outcome.error);
@@ -2752,7 +2114,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
         return;
       }
       setState((s) => ({ ...s, messages: confirmMessages(s.messages, [out.id], outcome.tsById) }));
-      releaseIrcSentIds(ircSentMsgIds.current, [out.id]);
     }).catch((err: unknown) => {
       const message = err instanceof Error && err.message ? err.message : "Failed to send";
       console.error("retry send failed", err);
@@ -2764,71 +2125,8 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     });
   }, [authUserId]);
 
-  const startIrcPm = useCallback((nick: string) => {
-    const trimmed = nick.trim();
-    if (!trimmed) return;
-    const peerId = ircPmPeerId(trimmed);
-    const channelId = ircPmChannelForNick(trimmed);
-    setState((s) => ({
-      ...s,
-      dmOrder: s.dmOrder.includes(peerId) ? s.dmOrder : [...s.dmOrder, peerId],
-      activeChannel: channelId,
-      users: s.users[peerId]
-        ? s.users
-        : {
-            ...s.users,
-            [peerId]: {
-              id: peerId,
-              name: trimmed,
-              avatarColor: "oklch(0.62 0.02 250)",
-              status: "online",
-              xp: 0,
-              level: 1,
-            },
-          },
-    }));
-  }, []);
-
   const startDM = useCallback((userId: string) => {
-    const ircNick = parseIrcPmPeer(userId);
-    if (ircNick) {
-      startIrcPm(ircNick);
-      return;
-    }
-
-    if (isIrcPmPeer(userId)) {
-      startIrcPm(parseIrcPmPeer(userId) || userId.slice(4));
-      return;
-    }
-
-    if (userId.startsWith("visitor_")) {
-      const guestName = stateRef.current.users[userId]?.name;
-      if (guestName) {
-        startIrcPm(guestName);
-        return;
-      }
-    }
-
-    const peerIsGuest = isGuestDmPeer(userId) || userId.startsWith("visitor_");
-    const peerIsRegisteredUuid = isUuid(userId);
-    const useIrc = shouldUseIrcPm({
-      selfIsGuest: isGuest || Boolean(guestVisitorId),
-      peerIsGuest,
-      peerIsIrcOnly: userId.startsWith("irc:"),
-      peerIsRegisteredUuid,
-    });
-
-    if (useIrc && !peerIsRegisteredUuid) {
-      const name = stateRef.current.users[userId]?.name || userId;
-      startIrcPm(name);
-      return;
-    }
-
     if (isGuest || !authUserId) {
-      if (guestVisitorId && peerIsRegisteredUuid) {
-        startIrcPm(stateRef.current.users[userId]?.name || userId);
-        return;
-      }
       return;
     }
     if (isGuestDmPeer(userId)) {
@@ -2887,7 +2185,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       return badged.state;
     });
     void markDmRead(channelId);
-  }, [authUserId, isGuest, guestVisitorId, markDmRead, guestDmConvByPeer, markGuestDmRead, startIrcPm]);
+  }, [authUserId, isGuest, guestVisitorId, markDmRead, guestDmConvByPeer, markGuestDmRead]);
 
   useEffect(() => {
     startDmForWatchInviteRef.current = startDM;
@@ -2913,10 +2211,10 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     if (channelId && stateRef.current.activeChannel === channelId) {
       const fallback =
         roomTabChannel ||
-        resolvePrimaryActiveRoom(
+        resolvePrimaryRoom(
           stateRef.current.roomOrder,
           stateRef.current.rooms,
-          primaryRoomRef.current,
+          undefined,
         );
       setActive(fallback);
     }
@@ -2930,7 +2228,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       ...s,
       dmOrder: s.dmOrder.filter(id => id !== userId),
       activeChannel: s.activeChannel === channelId
-        ? resolvePrimaryActiveRoom(s.roomOrder, s.rooms, primaryRoomRef.current)
+        ? resolvePrimaryRoom(s.roomOrder, s.rooms)
         : s.activeChannel,
     }));
   }, [authUserId]);
@@ -2939,19 +2237,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     setState(s => {
       const room = s.rooms[roomId];
       if (!room) return { ...s, activeChannel: roomId };
-      if (usesIrcLive(roomId)) {
-        const nick = resolveGuestIrcNick({
-          ircNick: guestChat.session?.ircNick || lobbyIrcTransport.nick,
-          nickname: guestChat.session?.nickname,
-        });
-        if (guestVisitorId && nick) {
-          return {
-            ...applyGuestIrcIdentity(s, guestVisitorId, nick, usesIrcLive),
-            activeChannel: roomId,
-          };
-        }
-        return { ...s, activeChannel: roomId };
-      }
       if (room.members.includes("me")) return { ...s, activeChannel: roomId };
       const next: State = {
         ...s,
@@ -2964,7 +2249,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       }
       return badged.state;
     });
-  }, [guestVisitorId, guestChat.session?.nickname, guestChat.session?.ircNick]);
+  }, []);
 
   const createRoom = useCallback((name: string, topic: string) => {
     setState(s => {
@@ -3070,24 +2355,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     return undefined;
   }, [state.messages]);
 
-  const staffKick = useCallback((targetId: string, channelId: string, targetName: string) => {
-    setState(s => {
-      const chanMod = { ...(s.moderation?.[channelId] || {}) };
-      const prev: ModEntry = chanMod[targetId] || { muteVotes: [], kickVotes: [] };
-      const until = Date.now() + 5 * 60 * 1000;
-      chanMod[targetId] = { ...prev, kickedUntil: until, kickVotes: [] };
-      const sys: Message = {
-        id: uid(), channelId, authorId: "bot-gamebot", kind: "system", ts: Date.now(),
-        text: `🚪 **@${targetName}** was **KICKED** from the room by staff (5 min).`,
-      };
-      return {
-        ...s,
-        moderation: { ...(s.moderation || {}), [channelId]: chanMod },
-        messages: { ...s.messages, [channelId]: [...(s.messages[channelId] || []), sys] },
-      };
-    });
-  }, []);
-
   const staffLocalMute = useCallback((targetId: string, channelId: string, minutes: number, targetName: string) => {
     setState(s => {
       const chanMod = { ...(s.moderation?.[channelId] || {}) };
@@ -3182,168 +2449,11 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const { [roomId]: _msgs, ...messages } = s.messages;
       const roomOrder = s.roomOrder.filter(id => id !== roomId);
       const activeChannel = s.activeChannel === roomId
-        ? resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoomRef.current)
+        ? resolvePrimaryRoom(roomOrder, rooms)
         : s.activeChannel;
       return { ...s, rooms, messages, roomOrder, activeChannel };
     });
   }, []);
-
-  const syncAdminChannels = useCallback((channels: AdminChannelInput[], meta?: IrcRoomsSyncMeta) => {
-    if (meta?.primaryRoom) primaryRoomRef.current = meta.primaryRoom;
-    const validIds = new Set(
-      channels.map((c) => c?.id).filter((id): id is string => typeof id === "string" && !!id),
-    );
-    setGatewayIrcLiveRoomIds(validIds);
-    const ircOrder = channels.map((c) => c.id).filter((id) => validIds.has(id));
-
-    setState(s => {
-      let rooms = { ...s.rooms };
-      const messages = { ...s.messages };
-
-      for (const c of channels) {
-        if (!c || typeof c.id !== "string" || !c.id) continue;
-        const name = typeof c.name === "string" && c.name.trim() ? c.name : c.id;
-        const kind = c.kind ?? "chat";
-        const existing = rooms[c.id];
-        if (existing) {
-          rooms[c.id] = {
-            ...existing,
-            name,
-            topic: c.topic || existing.topic || "",
-            kind,
-            game: kind === "game" ? normalizeRoomGameConfig(c.game) : undefined,
-            members: usesIrcLive(c.id)
-              ? sanitizeRoomMembers(
-                  c.id,
-                  stripPlaceholderMeFromMembers(
-                    Array.isArray(existing.members) ? existing.members : [],
-                    guestVisitorId,
-                  ),
-                )
-              : sanitizeRoomMembers(
-                  c.id,
-                  Array.isArray(existing.members) ? existing.members : ["me"],
-                ),
-          };
-        } else {
-          const ircLive = usesIrcLive(c.id);
-          const initialMembers =
-            ircLive && guestVisitorId ? [guestVisitorId] : ircLive ? [] : ["me"];
-          rooms[c.id] = {
-            id: c.id,
-            name,
-            topic: c.topic || "",
-            members: initialMembers,
-            roles: ircLive ? {} : { me: "member" },
-            isPublic: true,
-            kind,
-            game: kind === "game" ? normalizeRoomGameConfig(c.game) : undefined,
-          };
-        }
-      }
-
-      rooms = enrichGamesRoomMembership(rooms);
-      const pruned = pruneStaleIrcSidebarRooms(rooms, s.roomOrder ?? [], validIds);
-      rooms = pruned.rooms;
-      let roomOrder = buildIrcReconciledRoomOrder(ircOrder, pruned.roomOrder, rooms, validIds);
-
-      for (const id of Object.keys(rooms)) {
-        if (id.startsWith("adm-") && !validIds.has(id)) {
-          delete rooms[id];
-          delete messages[id];
-          roomOrder = roomOrder.filter((x) => x !== id);
-        }
-      }
-
-      let activeChannel = s.activeChannel;
-      const primary = meta?.primaryRoom ?? primaryRoomRef.current;
-      const preserveDm = isActiveDmSelection(activeChannel, authUserId);
-      const requestedStillValid =
-        explicitRoomSelectionRef.current && (!!rooms[activeChannel] || preserveDm);
-      if (preserveDm || requestedStillValid) {
-        // active DM or explicit user / ?room= selection wins
-      } else if (pendingFreshPrimaryRef.current) {
-        activeChannel = resolvePrimaryActiveRoom(roomOrder, rooms, primary);
-      } else if (!rooms[activeChannel]) {
-        activeChannel = resolvePrimaryActiveRoom(roomOrder, rooms, primary);
-      }
-
-      return { ...s, rooms, messages, roomOrder, activeChannel };
-    });
-  }, [authUserId, guestVisitorId]);
-
-  const logIrcDebug = useCallback((label: string, detail: Record<string, unknown>) => {
-    if (typeof window === "undefined") return;
-    if (!new URLSearchParams(window.location.search).has("debug")) return;
-    const entry = { ...detail, at: Date.now() };
-    console.info("[chat-irc-debug]", label, entry);
-    const w = window as unknown as { __CHAT_IRC_DEBUG__?: Record<string, unknown> };
-    w.__CHAT_IRC_DEBUG__ = { ...(w.__CHAT_IRC_DEBUG__ ?? {}), [label]: entry };
-  }, []);
-
-  // IRC `/rooms` is authoritative for public chatrooms — sync after hydration, then poll.
-  useEffect(() => {
-    if (!storageReady || typeof window === "undefined") return;
-    let cancelled = false;
-
-    const syncFromGateway = async () => {
-      const url = ircRoomsClientUrl();
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`IRC rooms HTTP ${res.status}`);
-        const payload = await res.json();
-        if (cancelled) return;
-        const { channels, meta } = parseGatewayRoomsPayload(payload);
-        logIrcDebug("gateway-sync", {
-          url,
-          httpStatus: res.status,
-          channelIds: channels.map((c) => c.id),
-          primaryRoom: meta.primaryRoom,
-          storageReady,
-          username,
-          isGuest,
-        });
-        const list = channels.map((r) => ({
-          id: r.id,
-          name: r.name,
-          topic: r.topic,
-          memberCount: r.memberCount,
-        }));
-        syncAdminChannels(list, meta);
-        queueMicrotask(() => {
-          if (cancelled) return;
-          const s = stateRef.current;
-          logIrcDebug("store-after-sync", {
-            roomOrder: s.roomOrder,
-            roomIds: Object.keys(s.rooms),
-            activeChannel: s.activeChannel,
-          });
-        });
-      } catch (err) {
-        logIrcDebug("gateway-sync-error", {
-          url,
-          message: err instanceof Error ? err.message : String(err),
-          storageReady,
-          username,
-          isGuest,
-        });
-        console.error("Failed to sync IRC room list:", err);
-      }
-    };
-
-    void syncFromGateway();
-    const timer = window.setInterval(syncFromGateway, IRC_ROOMS_POLL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void syncFromGateway();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [storageReady, syncAdminChannels, username, isGuest, logIrcDebug]);
 
   const registerCommunityRoom = useCallback((room: CommunityRoomInput) => {
     dbBackedRemoteChannels.add(room.id);
@@ -3379,7 +2489,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const roomOrder = s.roomOrder.filter(id => id !== roomId);
       const activeChannel =
         s.activeChannel === roomId
-          ? resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoomRef.current)
+          ? resolvePrimaryRoom(roomOrder, rooms)
           : s.activeChannel;
       return { ...s, rooms, roomOrder, activeChannel };
     });
@@ -3388,7 +2498,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const value = useMemo<Ctx>(() => ({
     state, setActive, send, retrySend, startDM, closeDM, joinRoom, createRoom, updateMe,
     adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser,
-    pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, syncAdminChannels, registerCommunityRoom, leaveCommunityRoom,
+    pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom,
 
     isFriend: (id) => (state.me.friends ?? []).includes(id),
     isBlocked: (id) => (state.me.blocked ?? []).includes(id),
@@ -3415,8 +2525,7 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       typeof id === "string" &&
       (id.startsWith("dm:") ||
         isGuestDmChannel(id) ||
-        isGuestDmComposeChannel(id) ||
-        isIrcPmChannel(id)),
+        isGuestDmComposeChannel(id)),
     dmUser: (id) => {
       if (typeof id !== "string" || !id.startsWith("dm:")) return undefined;
       const { peerId } = parseDmChannel(id, authUserId);
@@ -3514,11 +2623,10 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
     openDmTab,
     closeDmTab,
     roomTabChannel,
-    staffKick,
     staffLocalMute,
     markDmRead,
     roomUnread,
-  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffKick, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, syncAdminChannels, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
+  }), [state, setActive, send, retrySend, startDM, closeDM, openDmTab, closeDmTab, roomTabChannel, joinRoom, createRoom, updateMe, adjustPoints, adjustCoins, addFriend, removeFriend, blockUser, unblockUser, reset, replyingTo, findMessage, authUserId, dmReads, dmLatestTs, guestDmConvByPeer, guestDmLatestTs, guestDmReads, guestDmThreads, openDmPeerIds, staffLocalMute, pushSystem, pushPresenceEvent, wipeChannel, removeMessage, deleteRoom, registerCommunityRoom, leaveCommunityRoom, markDmRead, markGuestDmRead, startGuestDm, roomUnread, watchRemoteChannel, setOpenDmPeers]);
 
 
   return <ChatCtx.Provider value={value}>{children}</ChatCtx.Provider>;
