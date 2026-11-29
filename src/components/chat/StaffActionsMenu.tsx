@@ -36,7 +36,7 @@ export function StaffActionsMenu({
   size?: "sm" | "xs";
   alwaysVisible?: boolean;
 }) {
-  const { state, staffKick, staffLocalMute, removeMessage } = useChat();
+  const { state, staffLocalMute, removeMessage } = useChat();
   const { user: authUser } = useAuth();
   const perms = useStaffPermissions();
   const activeChannel = channelId ?? state.activeChannel;
@@ -54,22 +54,12 @@ export function StaffActionsMenu({
   const isGuestTarget = targetUserId.startsWith("visitor_");
   if (isMe || isBot || !isStaff) return null;
 
-  const canKick = isChannelModContext && !isGuestTarget && (isAdmin || (isModerator && perms.mod_can_kick) || roomPerms.can_kick);
   const canMute = isChannelModContext && !isGuestTarget && (isAdmin || (isModerator && perms.mod_can_mute) || roomPerms.can_mute);
   const canBan = !isGuestTarget && (isAdmin || (isModerator && perms.mod_can_ban));
   const canDelete = isAdmin || isModerator || roomPerms.can_delete;
-  if (!canKick && !canMute && !canBan && !canDelete) return null;
+  if (!canMute && !canBan && !canDelete) return null;
 
   const realId = targetUserId === "me" ? authUser?.id ?? "" : targetUserId;
-  async function doKick() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      staffKick(targetUserId, activeChannel, targetName);
-      toast.success(`Kicked ${targetName} from this room`);
-    } finally { setBusy(false); }
-  }
-
   async function doMute(minutes: number) {
     if (busy) return;
     setBusy(true);
@@ -134,11 +124,6 @@ export function StaffActionsMenu({
           Staff actions — @{targetName}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {canKick && (
-          <DropdownMenuItem onSelect={doKick} className="gap-2 text-warning">
-            <LogOut className="h-3.5 w-3.5" /> Kick from room
-          </DropdownMenuItem>
-        )}
         {canMute && <>
           <DropdownMenuItem onSelect={() => doMute(15)} className="gap-2">
             <VolumeX className="h-3.5 w-3.5" /> Mute 15 minutes
