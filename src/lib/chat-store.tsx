@@ -18,11 +18,6 @@ export interface CommunityRoomInput {
   isPublic: boolean;
 }
 
-function normalizeRoomGameConfig(game?: RoomGameConfig): RoomGameConfig | undefined {
-  if (!game) return undefined;
-  const type = canonicalGameType(game.type);
-  return type ? { ...game, type } : game;
-}
 import { runCommand } from "./commands";
 import { evaluateBadges, todayKey, daysBetween } from "./achievements";
 import { supabase } from "@/integrations/supabase/client";
@@ -820,8 +815,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   const [guestDmReads, setGuestDmReads] = useState<Record<string, number>>({});
   const [guestDmThreads, setGuestDmThreads] = useState<Record<string, GuestDmThreadMeta>>({});
   const [openDmPeerIds, setOpenDmPeerIds] = useState<string[]>([]);
-  const pendingFreshPrimaryRef = useRef(false);
-  const explicitRoomSelectionRef = useRef(false);
   const [roomTabChannel, setRoomTabChannel] = useState<string>(() => {
     const ch = state.activeChannel;
     if (
@@ -856,16 +849,12 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       const freshEntry = consumeChatFreshEntry();
       let activeChannel = loaded.activeChannel;
       if (requestedRoom) {
-        explicitRoomSelectionRef.current = true;
-        pendingFreshPrimaryRef.current = false;
         activeChannel = requestedRoom;
       } else if (isActiveDmSelection(loaded.activeChannel, null)) {
         explicitRoomSelectionRef.current = true;
         pendingFreshPrimaryRef.current = false;
         activeChannel = loaded.activeChannel;
       } else if (freshEntry) {
-        explicitRoomSelectionRef.current = false;
-        pendingFreshPrimaryRef.current = true;
         activeChannel = MAIN_ROOM_ID;
       }
       setState({ ...loaded, me, users: { ...loaded.users, me }, activeChannel });
@@ -886,7 +875,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   // Self-heal persisted DM identity once auth UUID is known (replace "me", drop malformed entries).
   useEffect(() => {
     if (!storageReady || !authUserId) return;
-    if (pendingFreshPrimaryRef.current || explicitRoomSelectionRef.current) return;
     setState((s) => sanitizeChatState(s, authUserId));
   }, [storageReady, authUserId]);
 
@@ -1667,8 +1655,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   
 
   const setActive = useCallback((channelId: string) => {
-    explicitRoomSelectionRef.current = true;
-    pendingFreshPrimaryRef.current = false;
     const isDmChannel =
       channelId.startsWith("dm:") ||
       isGuestDmChannel(channelId) ||
@@ -1705,7 +1691,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       return;
     }
 
-    const activeCh = channelOverride || stateRef.current.activeChannel;
     if (isGuest) {
       return;
     }
@@ -2120,8 +2105,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
   }, [authUserId]);
 
   const startDM = useCallback((userId: string) => {
-    const peerIsGuest = isGuestDmPeer(userId) || userId.startsWith("visitor_");
-    const peerIsRegisteredUuid = isUuid(userId);
     if (isGuest || !authUserId) {
       return;
     }
