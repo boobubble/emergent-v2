@@ -34,7 +34,7 @@ import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { GlobalErrorMonitoring } from "@/components/GlobalErrorMonitoring";
 import { logger } from "@/lib/logger";
 import { isPublicCmsSlugPath } from "@/lib/route-slug";
-import { isPublicPath as isPublicPathBase, isReadOnlyPublicAppPath, isPrivateUtilityPath, isIrcChatroomPath, needsGuestChatShell, publicSsrHeading } from "@/lib/public-routes";
+import { isPublicPath as isPublicPathBase, isReadOnlyPublicAppPath, isPrivateUtilityPath, isCodyChatroomPath, needsGuestChatShell, publicSsrHeading } from "@/lib/public-routes";
 import { hasStoredAuthToken } from "@/lib/stored-auth";
 import { HOME_CRITICAL_CSS } from "@/components/home/home-critical-css";
 import { shouldLoadAppSurfaceStyles } from "@/lib/app-surface-css";
@@ -301,7 +301,7 @@ function AuthGate() {
   }
 
 
-  const requireChatProvider = !isCommunityNonChatPath(path) && !isIrcChatroomPath(path);
+  const requireChatProvider = !isCommunityNonChatPath(path) && !isCodyChatroomPath(path);
   return (
     <Suspense fallback={null}>
       <AuthenticatedAppShell
@@ -332,9 +332,9 @@ function PublicOutlet({ readOnlyApp, pathname }: { readOnlyApp: boolean; pathnam
   // GuestChatProvider lives on AuthGateProvider so AuthDialogs and chat share
   // one guest session (login popup + /chatroom sidebar).
   const useLegacyGuestChatShell =
-    readOnlyApp && needsGuestChatShell(pathname) && !isIrcChatroomPath(pathname);
+    readOnlyApp && needsGuestChatShell(pathname) && !isCodyChatroomPath(pathname);
   const ssrHeading =
-    useLegacyGuestChatShell || isIrcChatroomPath(pathname)
+    useLegacyGuestChatShell || isCodyChatroomPath(pathname)
       ? publicSsrHeading(pathname)
       : null;
   const heading = ssrHeading ? (
