@@ -851,8 +851,6 @@ function ChatProviderInner({ username, authUserId = null, isGuest = false, child
       if (requestedRoom) {
         activeChannel = requestedRoom;
       } else if (isActiveDmSelection(loaded.activeChannel, null)) {
-        explicitRoomSelectionRef.current = true;
-        pendingFreshPrimaryRef.current = false;
         activeChannel = loaded.activeChannel;
       } else if (freshEntry) {
         activeChannel = MAIN_ROOM_ID;
