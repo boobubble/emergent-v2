@@ -32,9 +32,9 @@ describe("DM selection stability", () => {
     expect(store).not.toContain("ws.yaarzo.com");
   });
 
-  it("setActive marks explicit selection for DMs too", () => {
+  it("setActive updates the selected channel", () => {
     const store = read("lib/chat-store.tsx");
-    expect(store).toMatch(/const setActive = useCallback[\s\S]*explicitRoomSelectionRef\.current = true/);
+    expect(store).toMatch(/const setActive = useCallback[\s\S]*activeChannel: channelId/);
   });
 });
 
