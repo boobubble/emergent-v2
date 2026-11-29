@@ -492,6 +492,10 @@ function stripUnsupportedLegacyRooms(state: State): State {
     delete messages[id];
   }
 
+  for (const id of Object.keys(messages)) {
+    if (!keepRoom(id, rooms[id])) delete messages[id];
+  }
+
   const roomOrder = state.roomOrder.filter((id) => keepRoom(id, rooms[id]));
   const activeChannel =
     keepRoom(state.activeChannel, rooms[state.activeChannel])
