@@ -180,8 +180,9 @@ describe("chat-store room membership", () => {
   const chatStore = read("lib/chat-store.tsx");
 
   it("keeps lobby and game bot id sets separate", () => {
-    expect(chatStore).toContain("LOBBY_BOT_IDS");
-    expect(chatStore).toContain("GAME_BOT_IDS");
+    const botChannels = read("lib/chat-bot-channels.ts");
+    expect(botChannels).toContain("LOBBY_BOT_IDS");
+    expect(botChannels).toContain("GAME_BOT_IDS");
   });
 
   it("createRoom does not add game bots", () => {
