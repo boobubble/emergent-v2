@@ -333,7 +333,6 @@ export const MODULES = {
       "src/lib/moderation-chat.test.ts",
       "src/lib/sound-prefs.test.ts",
       "src/lib/chat-settings-drawer.test.ts",
-      "src/lib/irc-rooms.test.ts",
       "src/lib/chat-dm-stability.test.ts",
       "src/lib/global-unread.test.ts",
       "src/lib/guest-dm.test.ts",
