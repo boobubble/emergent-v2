@@ -17,7 +17,7 @@ import { useMyRoles } from "@/lib/use-my-role";
 import { useStaffPermissions } from "@/lib/use-staff-permissions";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar } from "./Avatar";
-import { NameEmojiBadge, CountryFlag, UserKindBadge } from "@/lib/name-emoji";
+import { NameEmojiBadge } from "@/lib/name-emoji";
 import { BADGE_MAP, TIER_COLOR } from "@/lib/achievements";
 import { banUser } from "@/lib/moderation.functions";
 import { recordProfileView } from "@/lib/use-profile-views";
