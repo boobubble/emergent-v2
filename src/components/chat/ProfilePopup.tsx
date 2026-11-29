@@ -69,7 +69,7 @@ export function ProfilePopup({
     onClose(reason);
     pendingCloseReasonRef.current = "programmatic";
   };
-  const { state, startDM, openDmTab, startGuestDm, staffKick } = useChat();
+  const { state, startDM, openDmTab, startGuestDm } = useChat();
   const guestChat = useGuestChat();
   const social = useSocialGraph();
   const { requireAuth } = useAuthGate();
@@ -94,6 +94,7 @@ export function ProfilePopup({
   const role: Role = (room?.roles?.[userId] || room?.roles?.[realId] || "member") as Role;
   const currentRoom = room && !state.activeChannel.startsWith("dm:") ? room.name : "N/A";
   const { isAdmin, isModerator } = useMyRoles();
+  const staffPerms = useStaffPermissions();
   const isStaff = isModerator && !isMe && !user?.isBot;
   const canBan  = isStaff && (isAdmin || staffPerms.mod_can_ban);
   const ignoreTargetId = !isMe && realId !== "me" ? realId : "";
