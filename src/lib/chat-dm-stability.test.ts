@@ -29,7 +29,7 @@ describe("DM selection stability", () => {
     expect(store).toContain("registerCommunityRoom");
     expect(store).toContain('supabase.from("messages")');
     expect(store).toContain("isRemoteChannel");
-    expect(store).not.toMatch(/lobbyIrcTransport|irc-rooms|syncAdminChannels/i);
+    expect(store).not.toContain("ws.yaarzo.com");
   });
 
   it("setActive marks explicit selection for DMs too", () => {
