@@ -4,7 +4,6 @@
  * like "me", "bot-gamebot", or malformed channel strings.
  */
 
-import { resolvePrimaryActiveRoom } from "./irc-rooms";
 import { isGuestDmChannel, isGuestDmPeer } from "./guest-dm-utils";
 
 export const CHAT_STORAGE_VERSION = 4;
@@ -129,7 +128,7 @@ export function sanitizeDmOrder(dmOrder: string[] | undefined, authUserId: strin
   return out;
 }
 
-/** True when the user has an active DM/guest-DM selection that must not be replaced by IRC sync. */
+/** True when the user has an active DM or guest-DM selection. */
 export function isActiveDmSelection(
   activeChannel: string,
   authUserId: string | null | undefined,
@@ -143,15 +142,10 @@ export function isActiveDmSelection(
   return !!(fixed && isRemoteDmChannel(fixed, authUserId));
 }
 
-/** Public IRC-backed room channel (not DM / guest compose). */
-export function isPublicIrcRoomChannel(
-  channelId: string,
-  rooms: Record<string, unknown>,
-): boolean {
-  if (!channelId || channelId.startsWith("dm:") || isGuestDmChannel(channelId) || channelId.startsWith("gdm:")) {
-    return false;
-  }
-  return Object.prototype.hasOwnProperty.call(rooms, channelId);
+function resolvePrimaryRoom(roomOrder: string[], rooms: Record<string, unknown>, primaryRoom?: string | null): string {
+  if (primaryRoom && rooms[primaryRoom]) return primaryRoom;
+  if (rooms["yaarzo-global"]) return "yaarzo-global";
+  return roomOrder.find((id) => Boolean(rooms[id])) ?? "yaarzo-global";
 }
 
 export function sanitizeActiveChannel(
@@ -167,7 +161,7 @@ export function sanitizeActiveChannel(
   if (isRemoteDmChannel(activeChannel, authUserId)) return activeChannel;
   const fixed = fixLegacyDmChannel(activeChannel, authUserId);
   if (fixed && isRemoteDmChannel(fixed, authUserId)) return fixed;
-  return resolvePrimaryActiveRoom(roomOrder, rooms, primaryRoom);
+  return resolvePrimaryRoom(roomOrder, rooms, primaryRoom);
 }
 
 export interface SanitizeChatSlice {
