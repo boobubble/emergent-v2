@@ -12,7 +12,6 @@ import { enforceRateLimit } from "./rate-limit.server";
 import {
   GUEST_CHAT_SETTING_KEY,
   GUEST_LOBBY_CHANNEL_ALIASES,
-  GUEST_LOBBY_CHANNEL_ID,
   formatGuestDisplayName,
   mergeGuestChatConfig,
   normalizeGuestChatChannelId,
