@@ -155,7 +155,7 @@ export function MembersPanel({
 
   const openDM = (id: string) => {
     if (!id || id === "me") return;
-    if (id.startsWith("irc:") || id.startsWith("visitor_")) {
+    if (id.startsWith("visitor_")) {
       startDM(id);
       return;
     }
