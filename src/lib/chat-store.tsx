@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
-import type { User, Message, Room, GameState, Attachment, RoomGameConfig } from "./chat-types";
+import type { User, Message, Room, GameState, Attachment } from "./chat-types";
 import {
   consumeChatFreshEntry,
   consumeRequestedChatRoom,
