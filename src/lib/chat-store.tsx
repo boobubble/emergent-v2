@@ -171,7 +171,7 @@ function isRemoteChannel(channelId: string, meId: string | null): boolean {
   if (
     channelId === GAMES_CHANNEL_ID ||
     channelId === YAARZO_GLOBAL_ROOM_ID ||
-    isValidUuid(channelId) ||
+    isValidUuid(channelId)
   ) {
     return true;
   }
@@ -352,7 +352,7 @@ function isHelpQuery(t: string): boolean {
     || /\?\s*$/.test(t) && /\b(you|u)\b/i.test(t);
 }
 
-const MAIN_ROOM_ID = YAARZO_GLOBAL_ROOM_ID
+const MAIN_ROOM_ID = YAARZO_GLOBAL_ROOM_ID;
 
 interface ModEntry {
   muteVotes: string[];      // unique voter names
