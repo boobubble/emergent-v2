@@ -79,7 +79,6 @@ describe("guest lobby channel ids", () => {
     expect(normalizeGuestChatChannelId("yaarzo-global")).toBe("yaarzo-global");
   });
 
-;
 });
 
 describe("guest lobby server guards", () => {
