@@ -38,7 +38,6 @@ import {
   isGuestDmComposeChannel,
   isGuestDmPeer,
   parseGuestDmComposeRecipient,
-  parseGuestDmPeer,
 } from "./guest-dm-utils";
 import {
   buildGuestDmThreadMeta,
@@ -84,13 +83,9 @@ import {
   type BotEventKind,
 } from "./bot-events";
 import {
-  GAME_BOT_IDS,
   GAMES_CHANNEL_ID,
-  LOBBY_BOT_IDS,
-  LOBBY_CHANNEL_ID,
   canInsertGameBotMessage,
   commandReplyAuthor,
-  isGameBotId,
   sanitizeRoomMembers,
   shouldHideGameBotMessage,
 } from "./chat-bot-channels";
@@ -102,7 +97,6 @@ import {
   UUID_RE,
   dmChannelFor,
   isActiveDmSelection,
-  isBotUiId,
   isLocalBotPeerId,
   isRemoteDmChannel,
   isUuid,
