@@ -470,8 +470,7 @@ function ensureBots(state: State): State {
       rooms[id] = { ...r, members: cleaned };
     }
   });
-  const enriched = enrichGamesRoomMembership(rooms);
-  return { ...state, users, rooms: enriched, roomOrder };
+  return { ...state, users, rooms, roomOrder };
 }
 
 function stripUnsupportedLegacyRooms(state: State): State {
