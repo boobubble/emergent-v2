@@ -19,7 +19,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Avatar } from "./Avatar";
 import { NameEmojiBadge, CountryFlag, UserKindBadge } from "@/lib/name-emoji";
 import { BADGE_MAP, TIER_COLOR } from "@/lib/achievements";
-import { banUser, muteUser } from "@/lib/moderation.functions";
+import { banUser } from "@/lib/moderation.functions";
 import { recordProfileView } from "@/lib/use-profile-views";
 import { FriendActionButton, useSocialGraph } from "@/lib/use-social-graph";
 import { FollowWriterButton } from "@/components/mehfil/FollowWriterButton";
@@ -94,15 +94,10 @@ export function ProfilePopup({
   const role: Role = (room?.roles?.[userId] || room?.roles?.[realId] || "member") as Role;
   const currentRoom = room && !state.activeChannel.startsWith("dm:") ? room.name : "N/A";
   const { isAdmin, isModerator } = useMyRoles();
-  const staffPerms = useStaffPermissions();
   const isStaff = isModerator && !isMe && !user?.isBot;
-  const isChannelModContext = Boolean(room);
-  const canKick = isChannelModContext && isStaff && (isAdmin || staffPerms.mod_can_kick);
-  const canMute = isChannelModContext && isStaff && (isAdmin || staffPerms.mod_can_mute);
   const canBan  = isStaff && (isAdmin || staffPerms.mod_can_ban);
   const ignoreTargetId = !isMe && realId !== "me" ? realId : "";
   const banFn = useServerFn(banUser);
-  const muteFn = useServerFn(muteUser);
 
   useEffect(() => {
     if (!open || !user || user.isBot) return;
@@ -441,7 +436,7 @@ export function ProfilePopup({
             ))}
           </div>
         )}
-        {isStaff && (canKick || canMute || canBan) && (
+        {isStaff && canBan && (
           <div className="flex flex-wrap gap-2 border-t border-border bg-card px-4 py-3">
             {canBan && (
               <button
