@@ -52,8 +52,7 @@ export function UserMenu({
   const handleDm = () => {
     if (
       guestChat.isGuestChatting ||
-      dmTargetId.startsWith("visitor_") ||
-      dmTargetId.startsWith("irc:")
+      dmTargetId.startsWith("visitor_")
     ) {
       openDm();
       return;
