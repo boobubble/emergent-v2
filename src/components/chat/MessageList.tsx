@@ -7,7 +7,7 @@ import { UserMenu } from "./UserMenu";
 import { StaffActionsMenu } from "./StaffActionsMenu";
 import type { Message, Attachment, User } from "@/lib/chat-types";
 import { Download, Reply, CornerDownRight, CheckCheck, Clock } from "lucide-react";
-import { NameEmojiBadge, NameAdornments } from "@/lib/name-emoji";
+import { NameAdornments } from "@/lib/name-emoji";
 import { EmojiEffectLayer } from "./EmojiEffectLayer";
 import { HighlightButton } from "./HighlightButton";
 import { useIgnore } from "@/lib/ignore-store";
